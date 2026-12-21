@@ -1,0 +1,12 @@
+##fileformat=VCFv4.2
+##contig=<ID=chrDemo,length=1600>
+##FILTER=<ID=PASS,Description="All filters passed">
+##FILTER=<ID=low_af,Description="Filtered below operating AF cutoff">
+##INFO=<ID=DP,Number=1,Type=Integer,Description="Total depth">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths">
+##FORMAT=<ID=AF,Number=A,Type=Float,Description="Allele fraction">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Sample depth">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	DEMO_NORMAL	DEMO_TUMOR
+chrDemo	200	.	G	A	68.0	low_af	DP=20	GT:AD:AF:DP	0/0:20,0:0.00:20	0/1:14,6:0.032:188
+chrDemo	400	.	CC	TT	145.0	PASS	DP=20	GT:AD:AF:DP	0/0:20,0:0.00:20	0/1:14,6:0.30:20

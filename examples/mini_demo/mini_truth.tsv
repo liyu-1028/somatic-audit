@@ -1,0 +1,5 @@
+event_id	chrom	pos	ref	alt	gene
+DEMO_AF_CUTOFF	chrDemo	200	G	A	TET2
+DEMO_CIS_MNV_1	chrDemo	400	C	T	SEQC2_MNV
+DEMO_CIS_MNV_2	chrDemo	401	C	T	SEQC2_MNV
+DEMO_REPEAT_DEL	chrDemo	918	TGGGGGTGGT	T	ZFHX3

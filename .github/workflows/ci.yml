@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install system build dependencies and Python packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ zlib1g-dev
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Compile C++17 3-block FASTQ probe accelerator
+        run: g++ -O3 -std=c++17 src/auditor/_fast_probe.cpp -lz -o src/auditor/_fast_probe
+
+      - name: Run unit counterexamples and C++/Python parity suite
+        run: python benchmark.py test --unit-only --require-cpp
+
+      - name: Run end-to-end CLI demo on examples/mini_demo
+        run: |
+          python audit_cli.py \
+            --fasta examples/mini_demo/mini_ref.fa \
+            --truth examples/mini_demo/mini_truth.tsv \
+            --vcf examples/mini_demo/mini_mutect2.vcf \
+            --bam examples/mini_demo/mini_tumor.bam \
+            --fastq examples/mini_demo/mini_tumor.R1.fastq.gz examples/mini_demo/mini_tumor.R2.fastq.gz \
+            --panel-bed examples/mini_demo/mini_panel.bed \
+            --profile mutect2_pass \
+            --tumor-sample DEMO_TUMOR --normal-sample DEMO_NORMAL \
+            --probe-mode guarded_competitive \
+            --out /tmp/mini_demo_audit.json
+
+      - name: Verify E1-E4 event-level conservation & provenance ledgers
+        run: python benchmark.py reconcile
+
+      - name: Regenerate Figures 1-4 from verified ledgers
+        run: python benchmark.py figures
