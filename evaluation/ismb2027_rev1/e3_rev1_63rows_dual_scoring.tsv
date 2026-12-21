@@ -1,0 +1,64 @@
+pair_id	region	depth	purity	sample_role	callable_hc_mb	caller	n_hc	exact_tp	exact_recall_pct	exact_fp	exact_fp_per_mb	exact_precision_pct	atomised_tp	atomised_recall_pct	atomised_fp	atomised_fp_per_mb	atomised_precision_pct	intact_mnv_emitted	intact_mnv_passing	intact_mnv_filters	delta_tp_at_minus_ex	delta_fp_at_minus_ex	primary_labels_total_tumor_only	primary_rep_mismatch_count	primary_not_emitted_count	secondary_obs_total
+Primary_SPP_30X_0pct_vs_rep3	Primary_chr22	30	0	negative_control	1.50165	gatk_mutect2	0	0		1	0.6659		0		1	0.6659		0	0		0	0				
+Primary_SPP_30X_0pct_vs_rep3	Primary_chr22	30	0	negative_control	1.50165	lofreq_somatic	0	0		7	4.6615		0		7	4.6615		0	0		0	0				
+Primary_SPP_30X_0pct_vs_rep3	Primary_chr22	30	0	negative_control	1.50165	vardict_paired_strong	0	0		34	22.6417		0		38	25.3055		0	0		0	4				
+Primary_SPP_30X_10pct_vs_rep3	Primary_chr22	30	10	tumor	1.50165	gatk_mutect2	16	3	18.75	1	0.6659	75.0	3	18.75	1	0.6659	75.0	0	0		0	0	16	0	2	0
+Primary_SPP_30X_10pct_vs_rep3	Primary_chr22	30	10	tumor	1.50165	lofreq_somatic	16	5	31.25	7	4.6615	41.67	5	31.25	7	4.6615	41.67	0	0		0	0	16	0	1	0
+Primary_SPP_30X_10pct_vs_rep3	Primary_chr22	30	10	tumor	1.50165	vardict_paired_strong	16	3	18.75	18	11.9868	14.29	3	18.75	19	12.6527	13.64	0	0		0	1	16	0	0	0
+Primary_SPP_30X_20pct_vs_rep3	Primary_chr22	30	20	tumor	1.50165	gatk_mutect2	16	4	25.0	2	1.3319	66.67	4	25.0	3	1.9978	57.14	0	0		0	1	16	0	4	0
+Primary_SPP_30X_20pct_vs_rep3	Primary_chr22	30	20	tumor	1.50165	lofreq_somatic	16	8	50.0	13	8.6571	38.1	8	50.0	13	8.6571	38.1	0	0		0	0	16	0	2	0
+Primary_SPP_30X_20pct_vs_rep3	Primary_chr22	30	20	tumor	1.50165	vardict_paired_strong	16	7	43.75	14	9.3231	33.33	7	43.75	16	10.6549	30.43	0	0		0	2	16	0	0	0
+Primary_SPP_30X_100pct_vs_rep3	Primary_chr22	30	100	tumor	1.50165	gatk_mutect2	16	13	81.25	0	0.0	100.0	13	81.25	0	0.0	100.0	0	0		0	0	16	0	0	0
+Primary_SPP_30X_100pct_vs_rep3	Primary_chr22	30	100	tumor	1.50165	lofreq_somatic	16	13	81.25	7	4.6615	65.0	13	81.25	7	4.6615	65.0	0	0		0	0	16	0	0	0
+Primary_SPP_30X_100pct_vs_rep3	Primary_chr22	30	100	tumor	1.50165	vardict_paired_strong	16	13	81.25	19	12.6527	40.62	13	81.25	24	15.9824	35.14	0	0		0	5	16	0	0	0
+Primary_SPP_80X_0pct_vs_rep3	Primary_chr22	80	0	negative_control	1.50165	gatk_mutect2	0	0		2	1.3319		0		2	1.3319		0	0		0	0				
+Primary_SPP_80X_0pct_vs_rep3	Primary_chr22	80	0	negative_control	1.50165	lofreq_somatic	0	0		2	1.3319		0		2	1.3319		0	0		0	0				
+Primary_SPP_80X_0pct_vs_rep3	Primary_chr22	80	0	negative_control	1.50165	vardict_paired_strong	0	0		127	84.5736		0		149	99.2241		0	0		0	22				
+Primary_SPP_80X_10pct_vs_rep3	Primary_chr22	80	10	tumor	1.50165	gatk_mutect2	16	9	56.25	0	0.0	100.0	9	56.25	0	0.0	100.0	0	0		0	0	16	0	0	0
+Primary_SPP_80X_10pct_vs_rep3	Primary_chr22	80	10	tumor	1.50165	lofreq_somatic	16	8	50.0	6	3.9956	57.14	8	50.0	6	3.9956	57.14	0	0		0	0	16	0	3	0
+Primary_SPP_80X_10pct_vs_rep3	Primary_chr22	80	10	tumor	1.50165	vardict_paired_strong	16	11	68.75	91	60.6	10.78	11	68.75	109	72.5868	9.17	0	0		0	18	16	0	0	0
+Primary_SPP_80X_20pct_vs_rep3	Primary_chr22	80	20	tumor	1.50165	gatk_mutect2	16	9	56.25	0	0.0	100.0	9	56.25	0	0.0	100.0	0	0		0	0	16	0	2	0
+Primary_SPP_80X_20pct_vs_rep3	Primary_chr22	80	20	tumor	1.50165	lofreq_somatic	16	11	68.75	4	2.6637	73.33	11	68.75	4	2.6637	73.33	0	0		0	0	16	0	2	0
+Primary_SPP_80X_20pct_vs_rep3	Primary_chr22	80	20	tumor	1.50165	vardict_paired_strong	16	11	68.75	65	43.2857	14.47	11	68.75	80	53.2747	12.09	0	0		0	15	16	0	0	0
+Primary_SPP_80X_100pct_vs_rep3	Primary_chr22	80	100	tumor	1.50165	gatk_mutect2	16	14	87.5	1	0.6659	93.33	16	100.0	0	0.0	100.0	1	1	PASS	2	-1	16	2	0	0
+Primary_SPP_80X_100pct_vs_rep3	Primary_chr22	80	100	tumor	1.50165	lofreq_somatic	16	16	100.0	2	1.3319	88.89	16	100.0	2	1.3319	88.89	0	0		0	0	16	0	0	0
+Primary_SPP_80X_100pct_vs_rep3	Primary_chr22	80	100	tumor	1.50165	vardict_paired_strong	16	14	87.5	77	51.2769	15.38	16	100.0	95	63.2637	14.41	1	1	PASS	2	18	16	2	0	0
+Primary_SPP_200X_0pct_vs_rep3	Primary_chr22	200	0	negative_control	1.50165	gatk_mutect2	0	0		4	2.6637		0		4	2.6637		0	0		0	0				
+Primary_SPP_200X_0pct_vs_rep3	Primary_chr22	200	0	negative_control	1.50165	lofreq_somatic	0	0		7	4.6615		0		7	4.6615		0	0		0	0				
+Primary_SPP_200X_0pct_vs_rep3	Primary_chr22	200	0	negative_control	1.50165	vardict_paired_strong	0	0		426	283.6878		0		518	344.9537		0	0		0	92				
+Primary_SPP_200X_10pct_vs_rep3	Primary_chr22	200	10	tumor	1.50165	gatk_mutect2	16	12	75.0	0	0.0	100.0	12	75.0	0	0.0	100.0	0	0		0	0	16	0	2	0
+Primary_SPP_200X_10pct_vs_rep3	Primary_chr22	200	10	tumor	1.50165	lofreq_somatic	16	10	62.5	12	7.9912	45.45	10	62.5	12	7.9912	45.45	0	0		0	0	16	0	5	0
+Primary_SPP_200X_10pct_vs_rep3	Primary_chr22	200	10	tumor	1.50165	vardict_paired_strong	16	13	81.25	308	205.1076	4.05	13	81.25	348	231.7449	3.6	1	0	v3	0	40	16	0	0	0
+Primary_SPP_200X_20pct_vs_rep3	Primary_chr22	200	20	tumor	1.50165	gatk_mutect2	16	12	75.0	2	1.3319	85.71	12	75.0	3	1.9978	80.0	1	0	strand_bias	0	1	16	0	0	0
+Primary_SPP_200X_20pct_vs_rep3	Primary_chr22	200	20	tumor	1.50165	lofreq_somatic	16	13	81.25	10	6.6593	56.52	13	81.25	10	6.6593	56.52	0	0		0	0	16	0	3	0
+Primary_SPP_200X_20pct_vs_rep3	Primary_chr22	200	20	tumor	1.50165	vardict_paired_strong	16	14	87.5	253	168.4812	5.24	16	100.0	295	196.4504	5.14	1	1	PASS	2	42	16	2	0	0
+Primary_SPP_200X_100pct_vs_rep3	Primary_chr22	200	100	tumor	1.50165	gatk_mutect2	16	14	87.5	1	0.6659	93.33	16	100.0	0	0.0	100.0	1	1	PASS	2	-1	16	2	0	0
+Primary_SPP_200X_100pct_vs_rep3	Primary_chr22	200	100	tumor	1.50165	lofreq_somatic	16	16	100.0	4	2.6637	80.0	16	100.0	4	2.6637	80.0	0	0		0	0	16	0	0	0
+Primary_SPP_200X_100pct_vs_rep3	Primary_chr22	200	100	tumor	1.50165	vardict_paired_strong	16	14	87.5	316	210.435	4.24	16	100.0	386	257.0504	3.98	1	1	PASS	2	70	16	2	0	0
+Extended_SPP_30X_0pct_vs_rep3	Extended_chr22	30	0	negative_control	1.88976	gatk_mutect2	0	0		1	0.5292		0		1	0.5292		0	0		0	0				
+Extended_SPP_30X_0pct_vs_rep3	Extended_chr22	30	0	negative_control	1.88976	lofreq_somatic	0	0		2	1.0583		0		2	1.0583		0	0		0	0				
+Extended_SPP_30X_0pct_vs_rep3	Extended_chr22	30	0	negative_control	1.88976	vardict_paired_strong	0	0		35	18.5208		0		82	43.3916		0	0		0	47				
+Extended_SPP_30X_10pct_vs_rep3	Extended_chr22	30	10	tumor	1.88976	gatk_mutect2	91	29	31.87	1	0.5292	96.67	29	31.87	1	0.5292	96.67	0	0		0	0	91	0	8	0
+Extended_SPP_30X_10pct_vs_rep3	Extended_chr22	30	10	tumor	1.88976	lofreq_somatic	91	33	36.26	13	6.8792	71.74	33	36.26	13	6.8792	71.74	0	0		0	0	91	0	13	0
+Extended_SPP_30X_10pct_vs_rep3	Extended_chr22	30	10	tumor	1.88976	vardict_paired_strong	91	26	28.57	22	11.6417	54.17	26	28.57	57	30.1625	31.33	0	0		0	35	91	0	0	0
+Extended_SPP_30X_20pct_vs_rep3	Extended_chr22	30	20	tumor	1.88976	gatk_mutect2	91	49	53.85	1	0.5292	98.0	51	56.04	0	0.0	100.0	1	1	PASS	2	-1	91	2	11	0
+Extended_SPP_30X_20pct_vs_rep3	Extended_chr22	30	20	tumor	1.88976	lofreq_somatic	91	61	67.03	18	9.525	77.22	61	67.03	18	9.525	77.22	0	0		0	0	91	0	8	0
+Extended_SPP_30X_20pct_vs_rep3	Extended_chr22	30	20	tumor	1.88976	vardict_paired_strong	91	53	58.24	36	19.05	59.55	55	60.44	65	34.3958	45.83	1	1	PASS	2	29	91	2	0	1
+Extended_SPP_30X_100pct_vs_rep3	Extended_chr22	30	100	tumor	1.88976	gatk_mutect2	91	82	90.11	1	0.5292	98.8	84	92.31	0	0.0	100.0	1	1	PASS	2	-1	91	2	1	0
+Extended_SPP_30X_100pct_vs_rep3	Extended_chr22	30	100	tumor	1.88976	lofreq_somatic	91	86	94.51	4	2.1167	95.56	86	94.51	4	2.1167	95.56	0	0		0	0	91	0	3	0
+Extended_SPP_30X_100pct_vs_rep3	Extended_chr22	30	100	tumor	1.88976	vardict_paired_strong	91	86	94.51	37	19.5792	69.92	88	96.7	85	44.9791	50.87	1	1	PASS	2	48	91	2	0	0
+Extended_SPP_80X_0pct_vs_rep3	Extended_chr22	80	0	negative_control	1.88976	gatk_mutect2	0	0		5	2.6458		0		10	5.2917		0	0		0	5				
+Extended_SPP_80X_0pct_vs_rep3	Extended_chr22	80	0	negative_control	1.88976	lofreq_somatic	0	0		2	1.0583		0		2	1.0583		0	0		0	0				
+Extended_SPP_80X_0pct_vs_rep3	Extended_chr22	80	0	negative_control	1.88976	vardict_paired_strong	0	0		126	66.675		0		192	101.5999		0	0		0	66				
+Extended_SPP_80X_10pct_vs_rep3	Extended_chr22	80	10	tumor	1.88976	gatk_mutect2	91	51	56.04	1	0.5292	98.08	51	56.04	1	0.5292	98.08	0	0		0	0	91	0	7	1
+Extended_SPP_80X_10pct_vs_rep3	Extended_chr22	80	10	tumor	1.88976	lofreq_somatic	91	61	67.03	4	2.1167	93.85	61	67.03	4	2.1167	93.85	0	0		0	0	91	0	12	0
+Extended_SPP_80X_10pct_vs_rep3	Extended_chr22	80	10	tumor	1.88976	vardict_paired_strong	91	68	74.73	92	48.6833	42.5	68	74.73	116	61.3833	36.96	0	0		0	24	91	0	0	1
+Extended_SPP_80X_20pct_vs_rep3	Extended_chr22	80	20	tumor	1.88976	gatk_mutect2	91	70	76.92	1	0.5292	98.59	72	79.12	0	0.0	100.0	1	1	PASS	2	-1	91	2	11	0
+Extended_SPP_80X_20pct_vs_rep3	Extended_chr22	80	20	tumor	1.88976	lofreq_somatic	91	76	83.52	3	1.5875	96.2	76	83.52	3	1.5875	96.2	0	0		0	0	91	0	11	0
+Extended_SPP_80X_20pct_vs_rep3	Extended_chr22	80	20	tumor	1.88976	vardict_paired_strong	91	78	85.71	90	47.625	46.43	80	87.91	136	71.9666	37.04	1	1	PASS	2	46	91	2	0	0
+Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	tumor	1.88976	gatk_mutect2	91	85	93.41	1	0.5292	98.84	87	95.6	0	0.0	100.0	1	1	PASS	2	-1	91	2	0	0
+Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	tumor	1.88976	lofreq_somatic	91	89	97.8	4	2.1167	95.7	89	97.8	4	2.1167	95.7	0	0		0	0	91	0	2	0
+Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	tumor	1.88976	vardict_paired_strong	91	89	97.8	144	76.2	38.2	91	100.0	197	104.2458	31.6	1	1	PASS	2	53	91	2	0	0
+WES_IM5_FD_T1_vs_N1	WES_IM5	0	100	tumor	1.0333	gatk_mutect2	10	9	90.0	6	5.8066	60.0	9	90.0	6	5.8066	60.0	0	0		0	0	10	0	1	0
+WES_IM5_FD_T1_vs_N1	WES_IM5	0	100	tumor	1.0333	lofreq_somatic	10	9	90.0	390	377.4312	2.26	9	90.0	390	377.4312	2.26	0	0		0	0	10	0	1	0
+WES_IM5_FD_T1_vs_N1	WES_IM5	0	100	tumor	1.0333	vardict_paired_strong	10	10	100.0	73	70.6474	12.05	10	100.0	73	70.6474	12.05	0	0		0	0	10	0	0	0

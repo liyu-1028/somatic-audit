@@ -1,0 +1,5 @@
+min_qual	min_af	detected_all_of_740	recall_all_pct	detected_supported_of_720	cond_recall_supported_pct	detected_low_support	detected_rejected_probe
+20.0	0.04	360	48.65	360	50.0	0	0
+20.0	0.02	585	79.05	583	80.97	1	1
+15.0	0.04	360	48.65	360	50.0	0	0
+15.0	0.02	585	79.05	583	80.97	1	1
