@@ -14,6 +14,11 @@ evaluation/*
 !evaluation/ismb2027_rev1/
 evaluation/ismb2027/exp2_ckpts/
 evaluation/ismb2027/exp3_ckpts/
+evaluation/ismb2027_rev1/REV2_LOCAL_PACKAGE/
+
+# Local reference papers and ad-hoc review scripts
+btag*.pdf
+verify_somatic_rev2.py
 
 # Compiled binaries and bulky sequencing/alignment runtime artifacts
 src/auditor/_fast_probe
