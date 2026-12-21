@@ -1,0 +1,56 @@
+# Local data, caches, and manuscript build files (never commit)
+data/
+cache/
+_legacy_archive/
+docs/
+scripts/
+src/v3/
+tex/
+.env.example
+
+# Legacy and bulky evaluation checkpoints (track ONLY reconciled ISMB/ECCB 2027 summaries and ledgers)
+evaluation/*
+!evaluation/ismb2027/
+!evaluation/ismb2027_rev1/
+evaluation/ismb2027/exp2_ckpts/
+evaluation/ismb2027/exp3_ckpts/
+
+# Compiled binaries and bulky sequencing/alignment runtime artifacts
+src/auditor/_fast_probe
+*.so
+*.o
+*.fastq
+*.fastq.gz
+*.bam
+*.bai
+*.vcf
+*.vcf.gz
+*.tbi
+*.tar
+*.tar.gz
+*.tar.part-*
+*.rdm.gz
+*.pbe.gz
+*.qm.gz
+*.log
+logs/
+out/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+.DS_Store
+*:Zone.Identifier
+
+# Allow tiny self-contained runnable demo (<5 KB total)
+!examples/
+!examples/mini_demo/
+!examples/mini_demo/*
+
+# Secrets & local IDE/agent configs
+.env
+*.token
+.agents/
+.aws/
+.codex/
+.idea/

@@ -1,0 +1,51 @@
+cff-version: 1.2.0
+message: "If you use somatic-audit or the accompanying somatic NGS benchmark ledgers, please cite it as below."
+title: "somatic-audit: Mechanistic multi-layer evidence auditing for somatic cancer sequencing"
+authors:
+  - family-names: Li
+    given-names: Yanlong
+    email: liyanlong8468@ahnu.edu.cn
+    orcid: "https://orcid.org/0009-0004-2203-7434"
+    affiliation: "School of Computer and Information, Anhui Normal University, Wuhu, 241002, China"
+  - family-names: Shen
+    given-names: Zhangyi
+    email: shenzhangyi@ahnu.edu.cn
+    orcid: "https://orcid.org/0000-0001-7112-6880"
+    affiliation: "School of Intelligent Information and Advanced Manufacturing, Anhui Normal University, Wuhu, 241002, China"
+  - family-names: Li
+    given-names: Zhichao
+    affiliation: "School of Computer and Information, Anhui Normal University, Wuhu, 241002, China"
+  - family-names: Ji
+    given-names: Kunpeng
+    affiliation: "School of Computer and Information, Anhui Normal University, Wuhu, 241002, China"
+  - family-names: Dong
+    given-names: Ao
+    affiliation: "School of Computer and Information, Anhui Normal University, Wuhu, 241002, China"
+  - family-names: Li
+    given-names: Wenjie
+    affiliation: "School of Intelligent Information and Advanced Manufacturing, Anhui Normal University, Wuhu, 241002, China"
+  - family-names: Chen
+    given-names: Fulong
+    affiliation: "School of Intelligent Information and Advanced Manufacturing, Anhui Normal University, Wuhu, 241002, China"
+version: "2.0.1-ismb2027-rev1"
+date-released: "2026-12-21"
+license: MIT
+repository-code: "https://github.com/liyu-1028/somatic-audit"
+keywords:
+  - somatic variant benchmarking
+  - mechanistic pipeline auditing
+  - physical read evidence
+  - multinucleotide variants
+  - FreeBayes depth inversion
+  - SEQC2
+references:
+  - type: dataset
+    title: "Synthetic pan-cancer genomic records linked to controllable targeted sequencing reads (MSK-IMPACT 2017 V3 benchmark)"
+    authors:
+      - family-names: Li
+        given-names: Yanlong
+      - family-names: Shen
+        given-names: Zhangyi
+    doi: 10.57760/sciencedb.0131a
+    version: V3
+    year: 2026

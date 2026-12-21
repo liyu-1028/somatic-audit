@@ -1,0 +1,5 @@
+numpy>=1.24,<2.0
+pandas>=2.0,<2.3
+pysam>=0.22
+scipy>=1.10
+matplotlib>=3.7
