@@ -5,7 +5,7 @@
     "execution_mode": "fresh_extraction",
     "auditor_version": "2.0.1-ismb2027-rev1",
     "auditor_module_dir": "src/auditor",
-    "code_sha256": "56ff6835fa39405b70e5edf906ef86593cef408229da6d06f691895b3d082aec",
+    "code_sha256": "dcad003b9234109f28d3c5ec35b11fbc218914eb7fbdec36054fbaa440f9fa89",
     "module_file_sha256": {
       "audit_cli.py": "466c412ec5203654f828e7b2c7ebc06662d93da9b33c8bd560d1e6a1d25700f0",
       "benchmark.py": "4bf114c969e5dd3e548ee142f3039b3d179c3d42ace52a12d9384c1d9808d45d",
@@ -28,12 +28,12 @@
       "src/benchmarks/fast_align.py": "a52ebbc8a6b747395055b84e9d0a3e811f9d5d3c18255c45c7a2ab461adead8e",
       "src/benchmarks/freeze_protocol.py": "1a38331dbf6949d6abde264f7d4d2371f9118b3ce8a0f2118e84af49180286e1",
       "src/benchmarks/reconcile_ismb2027.py": "7fef8ecd4385456d7147e9b15ac321b06924cc7a1f66ae8eae0ee54feb3aa4eb",
-      "src/benchmarks/render_ismb_figures_tables.py": "3a48bd7808b64627149fff1df1c121fde4055cfd266e28a8012b7982c3bd6c65"
+      "src/benchmarks/render_ismb_figures_tables.py": "1a50a65433a4845740b6102600cf4918435e650758cba76c9c036dab0acf5b2a"
     },
     "config": {
       "scope": "e3_rev1_dual_scoring_unique_event_ledger_and_cis_phasing"
     },
-    "config_digest": "3e6a159b45032ad9c6d3902cd3ffc32d726c37911e9aad97425ca64382fb9186",
+    "config_digest": "36950c15d144bc94fe8e2741b97a9dcdcfdadea1212d8d54fca97bb938816337",
     "inputs": {
       "orig_e3_json": {
         "path": "evaluation/ismb2027/exp3_wetlab_seqc2_paired.json",
@@ -54,7 +54,7 @@
       "minimap2": "2.31-r1302",
       "freebayes": "version:  v1.3.10",
       "lofreq": "version: 2.1.5",
-      "gatk": "/usr/bin/env: \u2018python\u2019: No such file or directory"
+      "gatk": "/usr/bin/env: ‘python’: No such file or directory"
     },
     "upstream_run_ids": [
       "ISMB2027_E3_SEQC2_21PAIRS_V1"
