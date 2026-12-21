@@ -194,8 +194,8 @@ def render_fig1(e1r: dict[str, Any]) -> None:
         ),
         (
             "SEQC2 chr22\n20270313 CC>TT",
-            "17 TT, 76 CC",
-            "0 split-ALT",
+            "N/A\n(BAM-only)",
+            "17 TT, 76 CC\n(0 split-ALT)",
             "MNV PASS",
             "MNV trap (cis)",
             "#E8F6F1",
