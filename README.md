@@ -1,6 +1,7 @@
 # somatic-audit: Mechanistic Multi-Layer Evidence Auditor for Somatic Cancer Sequencing
 
 [![CI](https://github.com/liyu-1028/somatic-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/liyu-1028/somatic-audit/actions/workflows/ci.yml)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25489133.svg)](https://doi.org/10.5281/zenodo.25489133)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Standalone, deterministic **mechanistic multi-layer evidence auditor** (`src/auditor`, version `2.0.1-ismb2027-rev1`) and reproducible evaluation suite accompanying our **ISMB/ECCB 2027** submission:
@@ -99,6 +100,7 @@ When running Level 2/3 pipelines outside the Docker image, place `samtools`, `bc
 
 ## Data Availability & Citation
 
+- **Archival software release (Zenodo):** `https://doi.org/10.5281/zenodo.25489133` (release tag `v2.0.1-ismb2027-rev1`).
 - **V3 MSK-IMPACT synthetic pan-cancer benchmark dataset:** Science Data Bank (`https://doi.org/10.57760/sciencedb.0131a`).
 - **Wet-lab somatic validation dataset:** SEQC2 HCC1395/HCC1395BL reference cohorts (Fang *et al.*, *Nature Biotechnology* 2021; NCBI BioProject `PRJNA504037`).
 - **License:** MIT (`LICENSE`). Citation metadata is provided in `CITATION.cff`.

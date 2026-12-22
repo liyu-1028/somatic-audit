@@ -34,6 +34,7 @@ src/auditor/_fast_probe
 *.tar
 *.tar.gz
 *.tar.part-*
+*.zip
 *.rdm.gz
 *.pbe.gz
 *.qm.gz
