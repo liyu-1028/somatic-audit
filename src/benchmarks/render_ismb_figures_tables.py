@@ -291,7 +291,7 @@ def render_fig1(e1r: dict[str, Any]) -> None:
     # Row 3: Exact GRCh38 local wild-type collision at chr16:72796520
     _draw_dna_row(0.325, 0.095, "WT GRCh38\nchr16:72796520", p_alt_seq, mode="wt")
     ax_b.add_patch(Rectangle((x0_seq - 0.003, 0.318), 25 * dx + 0.003, 0.109, fill=False, edgecolor=C_VERMIL, linewidth=1.15, linestyle="--"))
-    ax_b.text(0.565, 0.258, "Exact tandem-repeat hit in R(e) (d_alt = 0) ⇒ S_FQ = None (blocks 383 PoN FPs)", ha="center", va="center", fontsize=4.95, fontweight="bold", color=C_VERMIL)
+    ax_b.text(0.565, 0.258, "Exact tandem-repeat hit in R(e) (d_alt = 0) ⇒ S_FQ = None (blocks 383 false reads)", ha="center", va="center", fontsize=4.95, fontweight="bold", color=C_VERMIL)
 
     # Bottom compact 3-way guard outcome strip
     _draw_box(ax_b, 0.01, 0.025, 0.305, 0.165, "d_alt = 0 in R(e)\nReject probe → None\n(e.g. ZFHX3, VHL)", fc="#FDEDEC", ec=C_VERMIL, fs=4.9, bold=True)
