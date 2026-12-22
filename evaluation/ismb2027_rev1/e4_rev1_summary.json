@@ -5,7 +5,7 @@
     "execution_mode": "legacy_replay",
     "auditor_version": "2.0.1-ismb2027-rev1",
     "auditor_module_dir": "src/auditor",
-    "code_sha256": "dcad003b9234109f28d3c5ec35b11fbc218914eb7fbdec36054fbaa440f9fa89",
+    "code_sha256": "a0cc01669daa311add8bddd753c822cd0664925d3471be27e05431e5775933d1",
     "module_file_sha256": {
       "audit_cli.py": "466c412ec5203654f828e7b2c7ebc06662d93da9b33c8bd560d1e6a1d25700f0",
       "benchmark.py": "4bf114c969e5dd3e548ee142f3039b3d179c3d42ace52a12d9384c1d9808d45d",
@@ -28,12 +28,12 @@
       "src/benchmarks/fast_align.py": "a52ebbc8a6b747395055b84e9d0a3e811f9d5d3c18255c45c7a2ab461adead8e",
       "src/benchmarks/freeze_protocol.py": "1a38331dbf6949d6abde264f7d4d2371f9118b3ce8a0f2118e84af49180286e1",
       "src/benchmarks/reconcile_ismb2027.py": "7fef8ecd4385456d7147e9b15ac321b06924cc7a1f66ae8eae0ee54feb3aa4eb",
-      "src/benchmarks/render_ismb_figures_tables.py": "1a50a65433a4845740b6102600cf4918435e650758cba76c9c036dab0acf5b2a"
+      "src/benchmarks/render_ismb_figures_tables.py": "9cb1b8683ca332f5ea9c3a42137248fb0fb344904d4e7d74ccca0f473176b7b6"
     },
     "config": {
       "scope": "e4_rev1_94mnv_ledger_cnv_full_ppv_mc10_dual_scale"
     },
-    "config_digest": "eafffbe01a2fd159f9a0fb3f0dcd4f4ab38c25ea6dfdde045c809c882ddcbc08",
+    "config_digest": "b19e6832f769b40f6ecf66e4e32f570ef83e2df56d0262ea6594a9fa2b00f2ec",
     "inputs": {
       "orig_e4_json": {
         "path": "evaluation/ismb2027/exp4_multimodality_reconciled.json",

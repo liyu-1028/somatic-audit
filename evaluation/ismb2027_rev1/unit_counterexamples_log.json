@@ -1,7 +1,7 @@
 {
   "status": "ALL_CHECKS_PASSED",
   "mode": "unit_only",
-  "total_elapsed_seconds": 2.63,
+  "total_elapsed_seconds": 2.85,
   "unit_counterexamples": {
     "test_2_1_competitive_counterexamples": {
       "passed": true,
@@ -45,7 +45,7 @@
     "test_1_and_2_2_routing_and_rejection": {
       "passed": true,
       "auditor_version": "2.0.1-ismb2027-rev1",
-      "code_sha256": "dcad003b9234109f28d3c5ec35b11fbc218914eb7fbdec36054fbaa440f9fa89",
+      "code_sha256": "a0cc01669daa311add8bddd753c822cd0664925d3471be27e05431e5775933d1",
       "legacy_false_alt_reads": 5,
       "guarded_fastq_status": "rejected_homology",
       "guarded_accepted_alt_fragments": null,
