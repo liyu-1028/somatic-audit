@@ -54,7 +54,7 @@ python benchmark.py test --unit-only --require-cpp
 ```
 
 ### 2. Run the end-to-end CLI on the bundled 4.3 KB real-format demo (~0.5 s)
-The bundled `examples/mini_demo/` dataset exercises all core safeguards in one run: named sample binding on a column-swapped VCF (`DEMO_NORMAL` in col 0, `DEMO_TUMOR` in col 1), explicit filter cutoff (`DEMO_AF_CUTOFF`), intact parent MNV representation mismatch with parent-span BAM *cis*-phasing (`DEMO_CIS_MNV_1/2` → `phase_status="cis_spanning_fragments_observed"`), and exact tandem-repeat homology rejection (`DEMO_REPEAT_DEL` → `fastq_status="rejected_homology"`, `fastq_alt_fragments=None`):
+The bundled `examples/mini_demo/` dataset exercises all core safeguards in one run: named sample binding on a column-swapped VCF (`DEMO_NORMAL` in col 0, `DEMO_TUMOR` in col 1), explicit filter cutoff (`DEMO_AF_CUTOFF`), intact parent MNV representation mismatch with parent-span BAM *cis*-phasing (`DEMO_CIS_MNV_1/2` → `phase_evidence_status="cis_spanning_fragments_observed"`), and exact tandem-repeat homology rejection (`DEMO_REPEAT_DEL` → `fastq_status="rejected_homology"`, `fastq_accepted_alt_fragments=None`):
 
 ```bash
 python audit_cli.py \

@@ -48,10 +48,10 @@ jobs:
           import json
           d = json.load(open("/tmp/mini_demo_audit.json"))
           by_id = {e["event_id"]: e for e in d["events"]}
-          assert by_id["DEMO_CIS_MNV_1"]["phase_status"] == "cis_spanning_fragments_observed"
-          assert by_id["DEMO_CIS_MNV_2"]["phase_status"] == "cis_spanning_fragments_observed"
+          assert by_id["DEMO_CIS_MNV_1"]["phase_evidence_status"] == "cis_spanning_fragments_observed"
+          assert by_id["DEMO_CIS_MNV_2"]["phase_evidence_status"] == "cis_spanning_fragments_observed"
           assert by_id["DEMO_REPEAT_DEL"]["fastq_status"] == "rejected_homology"
-          assert by_id["DEMO_REPEAT_DEL"]["fastq_alt_fragments"] is None
+          assert by_id["DEMO_REPEAT_DEL"]["fastq_accepted_alt_fragments"] is None
           print("MINI_DEMO_ASSERTIONS_PASSED")
           '
 
