@@ -1,13 +1,38 @@
 """Multi-caller single- and paired-sample VCF parser with sample-name invariance."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
+import gzip
 from pathlib import Path
-from typing import Any
+import shutil
+import tempfile
+from typing import Any, Iterator
 
 import pysam
 
 from src.auditor.probes import left_normalize
+
+
+@contextmanager
+def _open_variant_file(vcf_path: Path) -> Iterator[pysam.VariantFile]:
+    """Open plain, BGZF, or standard-gzip VCF transparently with pysam.VariantFile."""
+    try:
+        vf = pysam.VariantFile(str(vcf_path))
+    except NotImplementedError:
+        # Standard gzip (non-BGZF) .vcf.gz triggers HTSFile.tell() NotImplementedError in pysam
+        with tempfile.NamedTemporaryFile(suffix=".vcf", delete=False) as tf:
+            tmp_p = Path(tf.name)
+            with gzip.open(vcf_path, "rb") as gz_in:
+                shutil.copyfileobj(gz_in, tf, length=1 << 20)
+        try:
+            with pysam.VariantFile(str(tmp_p)) as vf_tmp:
+                yield vf_tmp
+        finally:
+            tmp_p.unlink(missing_ok=True)
+        return
+    with vf:
+        yield vf
 
 
 class AmbiguousSampleColumnError(ValueError):
@@ -23,6 +48,7 @@ class OperatingProfile:
     min_ao: int
     require_pass: bool
     required_info_status: tuple[str, ...] = ()
+    final_only: bool = False
 
 
 PROFILES: dict[str, OperatingProfile] = {
@@ -33,7 +59,7 @@ PROFILES: dict[str, OperatingProfile] = {
     "freebayes_ao6_af2": OperatingProfile("freebayes_ao6_af2", "freebayes", 0.0, 0.02, 6, False),
     "lofreq_op_a": OperatingProfile("lofreq_op_a", "lofreq", 20.0, 0.04, 0, True),
     "lofreq_op_b": OperatingProfile("lofreq_op_b", "lofreq", 15.0, 0.02, 0, True),
-    "lofreq_somatic": OperatingProfile("lofreq_somatic", "lofreq", 0.0, 0.0, 0, True),
+    "lofreq_somatic": OperatingProfile("lofreq_somatic", "lofreq", 0.0, 0.0, 0, True, final_only=True),
     "vardict_op_a": OperatingProfile("vardict_op_a", "vardict", 42.01, 0.04, 0, True),
     "vardict_op_b": OperatingProfile("vardict_op_b", "vardict", 42.01, 0.02, 0, True),
     "vardict_paired_strong": OperatingProfile(
@@ -181,7 +207,7 @@ def load_vcf_calls(
     called_exact: set[tuple[str, int, str, str]] = set()
     called_atom: set[tuple[str, int, str, str]] = set()
 
-    with pysam.VariantFile(str(vcf_path)) as vf:
+    with _open_variant_file(vcf_path) as vf:
         header_samples = list(vf.header.samples)
         if len(header_samples) > 1 and not tumor_sample:
             raise AmbiguousSampleColumnError(

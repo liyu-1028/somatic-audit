@@ -222,7 +222,7 @@ def inspect_bam_locus(
     rec_idx = 0
     for rec in bam.fetch(chrom, fetch_start, fetch_end):
         rec_idx += 1
-        if rec.is_unmapped or rec.is_secondary or rec.is_supplementary or rec.is_duplicate:
+        if rec.is_unmapped or rec.is_secondary or rec.is_qcfail or rec.is_duplicate or rec.is_supplementary:
             continue
         if rec.reference_start is None or rec.reference_end is None:
             continue
@@ -319,18 +319,19 @@ def inspect_bam_locus(
             if any(x[2] for x in obs_list):
                 ao_hc_frags += 1
 
+    mq0_all_frac = (mq0_all_reads / dp_reads) if dp_reads > 0 else 0.0
+    mq0_alt_frac = (mq0_alt_reads / ao_reads) if ao_reads > 0 else None
+    mq0_eff_frac = max(mq0_all_frac, mq0_alt_frac) if mq0_alt_frac is not None else mq0_all_frac
+
     return {
         # Legacy-compatible keys
         "bam_dp": dp_reads,
         "bam_ao": ao_reads,
         "bam_af": round(ao_reads / dp_reads, 4) if dp_reads > 0 else 0.0,
         "bam_cis_reads": cis_reads if is_mnv else 0,
-        "bam_mapq0_frac_all": round(mq0_all_reads / dp_reads, 4) if dp_reads > 0 else 0.0,
-        "bam_mapq0_frac_alt": round(mq0_alt_reads / ao_reads, 4) if ao_reads > 0 else None,
-        "bam_mapq0_frac_effective": round(
-            (mq0_alt_reads / ao_reads) if ao_reads >= 2 else (mq0_all_reads / dp_reads if dp_reads > 0 else 0.0),
-            4,
-        ),
+        "bam_mapq0_frac_all": round(mq0_all_frac, 4),
+        "bam_mapq0_frac_alt": round(mq0_alt_frac, 4) if mq0_alt_frac is not None else None,
+        "bam_mapq0_frac_effective": round(mq0_eff_frac, 4),
         # New high-confidence & fragment-deduplicated metrics
         "bam_dp_highconf_reads": dp_hc_reads,
         "bam_ao_highconf_reads": ao_hc_reads,

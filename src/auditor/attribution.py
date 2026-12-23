@@ -89,18 +89,19 @@ _PRIMARY_PRECEDENCE = [
     "template_injection_failure",
     "evidence_conflict_fastq_vs_bam",
     "weak_conflict_low_fastq_vs_bam",
-    "physical_stochastic_dropout",
-    "low_raw_read_support_unverified_injection",
-    "alignment_mapq0_ambiguity",
-    "consistent_with_diploid_qual_collapse",
     "explicit_caller_filter_rejected",
     "explicit_caller_status_rejected",
+    "consistent_with_diploid_qual_collapse",
     "caller_af_threshold_miss",
     "caller_score_or_ao_threshold_miss",
+    "alignment_mapq0_ambiguity",
     "alignment_low_baseq_or_mapq_loss",
+    "physical_stochastic_dropout",
+    "low_raw_read_support_unverified_injection",
     "post_alignment_low_support_probe_rejected",
     "post_alignment_low_support",
     "candidate_not_emitted_despite_highconf_bam_support",
+    "absent_from_final_vcf_internal_stage_unobserved",
     "unresolved_bam_only",
     "unknown_insufficient_evidence",
 ]
@@ -141,7 +142,10 @@ def attribute_short_variant(
         phase_evidence_status = "not_applicable"
     elif not has_l3b or l3b_dict is None:
         phase_evidence_status = "phase_not_assessed_no_bam"
-    elif int(l3b_dict.get("bam_cis_highconf_fragments") or 0) > 0:
+    elif max(
+        int(l3b_dict.get("bam_cis_highconf_fragments") or 0),
+        int(ev.get("parent_cis_highconf_fragments") or 0),
+    ) > 0:
         phase_evidence_status = "cis_spanning_fragments_observed"
     else:
         phase_evidence_status = "phase_unknown_no_spanning_cis_fragments"
@@ -310,6 +314,9 @@ def attribute_short_variant(
             if ev.get("layer4_equivalent_parent_filtered"):
                 labels.append("explicit_caller_filter_rejected")
                 confidences.append("confirmed")
+            elif profile.final_only:
+                labels.append("absent_from_final_vcf_internal_stage_unobserved")
+                confidences.append("consistent_with")
             else:
                 labels.append("candidate_not_emitted_despite_highconf_bam_support")
                 confidences.append("consistent_with")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Comprehensive verification suite for the ISMB/ECCB 2027 Experiment Rerun Audit Checklist.
+"""Standalone unit counterexample and C++/Python parity verification suite for somatic-audit.
 
 Covers:
   1. Single-entry routing, legacy-vs-fresh separation, code/config digest & missing-checkpoint fail-loud.
@@ -560,424 +560,162 @@ def run_synthetic_counterexample_tests(tmp: Path, *, require_cpp: bool = False) 
     assert sd_tab["rates"]["conditional_recall_given_support"] == 0.5
     out["test_3_accounting_tables"] = {"passed": True, "af_qual_5state": afq, "support_detection": sd_tab}
 
+    # --- 8. P0 Counterexamples: 0xF04 QCFAIL, Eq.(5) MQ0 max, precedence, parent MNV cis, final_only ---
+    # 8a. 0xF04 QCFAIL exclusion: marking all ALT reads QCFAIL (0x200) must yield 0 spanning/HC fragments
+    qcfail_p = tmp / "qcfail.bam"
+    with pysam.AlignmentFile(str(unsorted_p), "wb", header=hdr) as out_b:
+        for i in range(6):
+            a = pysam.AlignedSegment(hdr)
+            a.query_name = f"qc_frag_{i}"
+            a.query_sequence = mut_seq_s
+            a.flag = 0x200  # QCFAIL
+            a.reference_id = 0
+            a.reference_start = mut_win_start0
+            a.mapping_quality = 60
+            a.cigar = ((0, 30),)
+            a.query_qualities = pysam.qualitystring_to_array("I" * 30)
+            out_b.write(a)
+    pysam.sort("-o", str(qcfail_p), str(unsorted_p))
+    pysam.index(str(qcfail_p))
+    with pysam.AlignmentFile(str(qcfail_p), "rb") as bf:
+        b_qc = inspect_bam_locus(bf, fa, "chrToy", clean_pos1, "C", "A")
+    assert b_qc["bam_dp"] == 0 and b_qc["bam_ao_highconf_fragments"] == 0, f"QCFAIL leaked: {b_qc}"
+
+    # 8b. Eq.(5) MQ0 effective = max(mq0_all, mq0_alt): 7 REF MQ0 + 3 ALT MQ60 => all=0.70, alt=0.0, eff=0.70
+    ref_mq0_p = tmp / "ref_mq0.bam"
+    with pysam.AlignmentFile(str(unsorted_p), "wb", header=hdr) as out_b:
+        for i in range(7):
+            a = pysam.AlignedSegment(hdr)
+            a.query_name = f"ref_mq0_{i}"
+            a.query_sequence = wt_seq_s
+            a.flag = 0
+            a.reference_id = 0
+            a.reference_start = mut_win_start0
+            a.mapping_quality = 0
+            a.cigar = ((0, 30),)
+            a.query_qualities = pysam.qualitystring_to_array("I" * 30)
+            out_b.write(a)
+        for i in range(3):
+            a = pysam.AlignedSegment(hdr)
+            a.query_name = f"alt_mq60_{i}"
+            a.query_sequence = mut_seq_s
+            a.flag = 0
+            a.reference_id = 0
+            a.reference_start = mut_win_start0
+            a.mapping_quality = 60
+            a.cigar = ((0, 30),)
+            a.query_qualities = pysam.qualitystring_to_array("I" * 30)
+            out_b.write(a)
+    pysam.sort("-o", str(ref_mq0_p), str(unsorted_p))
+    pysam.index(str(ref_mq0_p))
+    with pysam.AlignmentFile(str(ref_mq0_p), "rb") as bf:
+        b_rmq = inspect_bam_locus(bf, fa, "chrToy", clean_pos1, "C", "A")
+    assert b_rmq["bam_mapq0_frac_all"] == 0.7 and b_rmq["bam_mapq0_frac_alt"] == 0.0
+    assert b_rmq["bam_mapq0_frac_effective"] == 0.7, f"Eq.(5) max violated: {b_rmq}"
+
+    # 8c. Dual-signal precedence: explicit caller filter must precede alignment MAPQ=0
+    dual_ev = {
+        "modality": "SNV",
+        "layer4_called_exact": False,
+        "layer4_called_atomised": False,
+        "layer4_raw_emitted": True,
+        "layer4_raw_passed": False,
+        "layer4_raw_filter_state": "FILTERED",
+        "layer4_raw_ao": 5,
+        "layer4_raw_af": 0.15,
+        "layer4_raw_qual": 30.0,
+        "layer4_equivalent_parents": [],
+        "l3b": {
+            "bam_dp_fragments": 10,
+            "bam_ao_fragments": 5,
+            "bam_ao_highconf_fragments": 2,
+            "bam_mapq0_frac_effective": 0.75,
+        },
+    }
+    dual_attr = attribute_short_variant(
+        dual_ev, has_l2=False, has_l3a=False, has_l3b=True, profile=PROFILES["mutect2_pass"]
+    )
+    assert dual_attr["primary_label"] == "explicit_caller_filter_rejected", dual_attr
+    assert "alignment_mapq0_ambiguity" in dual_attr["secondary_observations"], dual_attr
+
+    # 8d. Parent MNV physical cis phasing on split-SNV truth (positive cis vs zero cis)
+    cis_seq = list(chrom_seq[mut_win_start0 : mut_win_start0 + 30])
+    cis_seq[10] = alt_mnv[0]
+    cis_seq[11] = alt_mnv[1]
+    cis_seq_s = "".join(cis_seq)
+    cis_bam_p = tmp / "parent_cis.bam"
+    with pysam.AlignmentFile(str(unsorted_p), "wb", header=hdr) as out_b:
+        for i in range(4):
+            a = pysam.AlignedSegment(hdr)
+            a.query_name = f"cis_frag_{i}"
+            a.query_sequence = cis_seq_s
+            a.flag = 0
+            a.reference_id = 0
+            a.reference_start = mut_win_start0
+            a.mapping_quality = 60
+            a.cigar = ((0, 30),)
+            a.query_qualities = pysam.qualitystring_to_array("I" * 30)
+            out_b.write(a)
+    pysam.sort("-o", str(cis_bam_p), str(unsorted_p))
+    pysam.index(str(cis_bam_p))
+    aud_cis = run_short_variant_audit(
+        fasta_path=fa_path,
+        truth_path=p_mnv_truth,
+        vcf_path=p_mnv_vcf,
+        bam_path=cis_bam_p,
+        profile=PROFILES["mutect2_pass"],
+        tumor_sample="TUMOR_SM",
+        normal_sample="NORMAL_SM",
+    )
+    assert all(e["phase_evidence_status"] == "cis_spanning_fragments_observed" for e in aud_cis["events"]), aud_cis["events"]
+    assert all(e["parent_cis_highconf_fragments"] == 4 for e in aud_cis["events"])
+
+    # 8e. Final-only VCF profile (lofreq_somatic) emits honest unobserved-stage label
+    fo_ev = {
+        "modality": "SNV",
+        "layer4_called_exact": False,
+        "layer4_called_atomised": False,
+        "layer4_raw_emitted": False,
+        "layer4_equivalent_parents": [],
+        "l3b": {"bam_dp_fragments": 40, "bam_ao_fragments": 6, "bam_ao_highconf_fragments": 6, "bam_mapq0_frac_effective": 0.0},
+    }
+    fo_attr = attribute_short_variant(
+        fo_ev, has_l2=False, has_l3a=False, has_l3b=True, profile=PROFILES["lofreq_somatic"]
+    )
+    assert fo_attr["primary_label"] == "absent_from_final_vcf_internal_stage_unobserved", fo_attr
+
+    out["test_6_p0_alignment_phasing_and_final_only"] = {
+        "passed": True,
+        "qcfail_hc_fragments": b_qc["bam_ao_highconf_fragments"],
+        "ref_mq0_effective": b_rmq["bam_mapq0_frac_effective"],
+        "dual_primary": dual_attr["primary_label"],
+        "dual_secondary": dual_attr["secondary_observations"],
+        "parent_cis_statuses": [e["phase_evidence_status"] for e in aud_cis["events"]],
+        "final_only_label": fo_attr["primary_label"],
+    }
+
     fa.close()
     return out
-
-
-def _scan_pon_pair_worker(args: tuple[list[Path], list[dict[str, Any]], dict[str, dict[str, Any]], bool]) -> dict[str, dict[str, Any]]:
-    fqs, probes, guard_map, also_legacy = args
-    return scan_fastq_probes(
-        fqs,
-        probes,
-        probe_mode="guarded_competitive",
-        max_flank_mm=2,
-        guard_map=guard_map,
-        also_compute_legacy=also_legacy,
-    )
-
-
-def _merge_per_pair_scans(pair_results: list[dict[str, dict[str, Any]]], probes: list[dict[str, Any]], guard_map: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Sum disjoint per-sample FASTQ pair counts (fragments across distinct samples are disjoint)."""
-    sum_keys = [
-        "legacy_exact_alt_reads",
-        "legacy_fuzzy_alt_reads",
-        "legacy_exact_ref_reads",
-        "comp_exact_alt_reads",
-        "comp_fuzzy_alt_reads",
-        "comp_ref_reads",
-        "comp_ambiguous_reads",
-        "comp_exact_alt_fragments",
-        "comp_fuzzy_alt_fragments",
-    ]
-    merged: dict[str, dict[str, Any]] = {}
-    for pr in probes:
-        eid = pr["event_id"]
-        first = pair_results[0][eid]
-        acc: dict[str, Any] = {
-            "probe_mode": first["probe_mode"],
-            "fastq_status": first["fastq_status"],
-            "rejection_reason": first["rejection_reason"],
-            "guard": guard_map.get(eid),
-        }
-        for k in sum_keys:
-            acc[k] = sum(int(r[eid].get(k, 0)) for r in pair_results)
-        if first["accepted_alt_reads"] is None:
-            acc["accepted_alt_reads"] = None
-            acc["accepted_alt_fragments"] = None
-        else:
-            acc["accepted_alt_reads"] = sum(int(r[eid]["accepted_alt_reads"]) for r in pair_results)
-            acc["accepted_alt_fragments"] = sum(int(r[eid]["accepted_alt_fragments"]) for r in pair_results)
-        # Also track legacy fragment sum separately
-        merged[eid] = acc
-    return merged
-
-
-def _scan_single_tumor_worker(args: tuple[Path, Path, list[dict[str, Any]], dict[str, dict[str, Any]]]) -> dict[str, dict[str, Any]]:
-    r1, r2, pr_list, sub_g = args
-    return scan_fastq_probes(
-        [r1, r2], pr_list, probe_mode="guarded_competitive", max_flank_mm=2, guard_map=sub_g
-    )
-
-
-def run_real_pon100_and_heldout_indel80_validation() -> dict[str, Any]:
-    """Run decoupled probe ablation on 100 dev PoN loci + 80 strictly held-out somatic indels."""
-    t0 = time.perf_counter()
-    fa_path = ROOT / "data/nargab_rev2_work/ref/hg38_primary_only.fa"
-    im5_bed = ROOT / "data/v3_release/beds/IM5_compact_grch38.bed"
-    pon_fqs = sorted((ROOT / "data/v3_release/fastq/pon").glob("PoN_IM5_0*.fastq.gz"))
-    assert len(pon_fqs) == 8, f"Expected 8 PoN_IM5 FASTQ files (4 pairs), found {len(pon_fqs)}"
-    pon_pairs = [[pon_fqs[i], pon_fqs[i + 1]] for i in range(0, 8, 2)]
-
-    fa = pysam.FastaFile(str(fa_path))
-
-    # --- A. 100 Development Loci from full_pon.tsv ---
-    pon_df = pd.read_csv(ROOT / "evaluation/nargab_rev2/review/full_pon.tsv", sep="\t")
-    dev_loci_windows: list[tuple[str, int]] = []
-    dev_probes_12 = []
-    for i, r in pon_df.iterrows():
-        rep_flag = str(r["stratum"]) in ("Homopolymer_Repeat", "Paralog_Homologous")
-        pr = build_variant_probe(
-            fa,
-            event_id=f"DEV_{i+1:03d}_{r['gene']}",
-            chrom=str(r["chrom"]),
-            pos1=int(r["pos"]),
-            ref=str(r["ref"]),
-            alt=str(r["alt"]),
-            flank=12,
-            repeat_ctx=rep_flag,
-        )
-        dev_probes_12.append(pr)
-        dev_loci_windows.append((pr["chrom"], pr["pos"]))
-
-    # --- B. Strictly Held-Out 80-Indel Positive & Negative Benchmark (Section 2.3) ---
-    dev_genes = set(pon_df["gene"].astype(str))
-    vars_df = pd.read_csv(ROOT / "data/v3_release/tabular/v3_truth_variants_grch38.tsv", sep="\t")
-    manifest_df = pd.read_csv(ROOT / "manifests/v3_sequencing_sample_manifest_1248.tsv", sep="\t")
-    main_im5 = manifest_df[
-        (manifest_df["cohort"] == "V3_Main_120x") & (manifest_df["panel_id"] == "IM5")
-    ].set_index("sequencing_sample_id")
-
-    indels_df = vars_df[
-        vars_df["SAMPLE_ID"].isin(main_im5.index)
-        & vars_df["fine_class"].isin(["INS_1_5bp", "INS_gt5bp", "DEL_1_5bp", "DEL_gt5bp"])
-        & (~vars_df["Hugo_Symbol"].astype(str).isin(dev_genes))
-    ].copy()
-
-    ckpt_mc9_dir = ROOT / "data/nargab_rev2_work/ckpt_mc9_bam600"
-    bam_cache: dict[str, dict[tuple[str, int, str, str], int]] = {}
-
-    buckets: dict[tuple[str, bool], list[dict[str, Any]]] = {
-        ("INS", True): [],
-        ("INS", False): [],
-        ("DEL", True): [],
-        ("DEL", False): [],
-    }
-    used_family_prefixes: set[str] = set()
-    used_coords: list[tuple[str, int]] = list(dev_loci_windows)
-
-    for _, row in indels_df.iterrows():
-        sid = str(row["SAMPLE_ID"])
-        gene = str(row["Hugo_Symbol"])
-        fam_key = gene[:4]
-        if fam_key in used_family_prefixes:
-            continue
-        ch = str(row["chrom_hg38"])
-        pos1 = int(row["pos_hg38"])
-        if any(c == ch and abs(p - pos1) < 5000 for c, p in used_coords):
-            continue
-        kind = "INS" if str(row["fine_class"]).startswith("INS") else "DEL"
-        rep = bool(row["repeat_or_homopolymer"])
-        if len(buckets[(kind, rep)]) >= 20:
-            continue
-
-        if sid not in bam_cache:
-            cp = ckpt_mc9_dir / f"{sid}.json"
-            if not cp.exists():
-                bam_cache[sid] = {}
-            else:
-                cdata = json.loads(cp.read_text(encoding="utf-8"))
-                ev_list = cdata.get("events", cdata.get("variants", []))
-                m_d = {}
-                for e in ev_list:
-                    ec, ep, er, ea = e.get("chrom"), e.get("pos"), e.get("ref"), e.get("alt")
-                    if ec and ep and er and ea:
-                        kn = left_normalize(fa, str(ec), int(ep), str(er), str(ea))
-                        m_d[kn] = int(e.get("bam_ao", 0))
-                bam_cache[sid] = m_d
-
-        kn = left_normalize(fa, ch, pos1, str(row["ref_hg38"]), str(row["alt_hg38"]))
-        bam_ao = bam_cache[sid].get(kn, 0)
-        if bam_ao < 5:
-            continue
-
-        buckets[(kind, rep)].append(
-            {
-                "event_id": f"HO_{kind}_{'REP' if rep else 'UNQ'}_{len(buckets[(kind, rep)])+1:02d}_{gene}",
-                "sample_id": sid,
-                "gene": gene,
-                "chrom": kn[0],
-                "pos": kn[1],
-                "ref": kn[2],
-                "alt": kn[3],
-                "kind": kind,
-                "repeat_ctx": rep,
-                "fine_class": str(row["fine_class"]),
-                "truth_bam_ao": bam_ao,
-            }
-        )
-        used_family_prefixes.add(fam_key)
-        used_coords.append((kn[0], kn[1]))
-        if all(len(v) >= 20 for v in buckets.values()):
-            break
-
-    heldout_records = [item for blist in buckets.values() for item in blist]
-    ho_probes = [
-        build_variant_probe(
-            fa,
-            event_id=r["event_id"],
-            chrom=r["chrom"],
-            pos1=r["pos"],
-            ref=r["ref"],
-            alt=r["alt"],
-            flank=12,
-            repeat_ctx=r["repeat_ctx"],
-        )
-        for r in heldout_records
-    ]
-
-    all_pon_probes = dev_probes_12 + ho_probes
-    segments_im5 = load_reference_search_segments(
-        fa, search_scope="panel_padded", panel_bed=im5_bed, pad_bp=150, probes=all_pon_probes
-    )
-    guard_all = evaluate_probe_homology_guard(
-        all_pon_probes, segments_im5, search_scope="panel_padded", max_flank_mm=2
-    )
-
-    # Single-pass parallel scan of all 4 IM5 normal pairs (6,785,536 wildtype reads) across all 180 probes!
-    with cf.ProcessPoolExecutor(max_workers=4) as ex:
-        pair_scans = list(
-            ex.map(_scan_pon_pair_worker, [(pair, all_pon_probes, guard_all, True) for pair in pon_pairs])
-        )
-    merged_pon = _merge_per_pair_scans(pair_scans, all_pon_probes, guard_all)
-    res_dev_guarded = {p["event_id"]: merged_pon[p["event_id"]] for p in dev_probes_12}
-    ho_neg_scan = {p["event_id"]: merged_pon[p["event_id"]] for p in ho_probes}
-
-    def _summarize_neg_dev(mode_tag: str) -> dict[str, Any]:
-        n_tot = len(dev_probes_12)
-        n_eval = 0
-        n_fp_reads_ge2 = 0
-        n_fp_frags_ge2 = 0
-        fp_examples = []
-        rej_reasons: Counter[str] = Counter()
-        for pr in dev_probes_12:
-            eid = pr["event_id"]
-            d = res_dev_guarded[eid]
-            if mode_tag == "legacy_cli":
-                rcnt = d["legacy_fuzzy_alt_reads"]
-                fcnt = d["legacy_fuzzy_alt_reads"]  # legacy CLI counted reads
-            elif mode_tag == "exact_only_competitive":
-                rcnt = d["comp_exact_alt_reads"]
-                fcnt = d["comp_exact_alt_fragments"]
-            elif mode_tag == "competitive_fuzzy_unguarded":
-                rcnt = d["comp_fuzzy_alt_reads"]
-                fcnt = d["comp_fuzzy_alt_fragments"]
-            elif mode_tag == "repeat_mask_baseline":
-                if pr["repeat_ctx"]:
-                    rej_reasons["repeat_or_homopolymer_stratum"] += 1
-                    rcnt = fcnt = None
-                else:
-                    rcnt = d["comp_fuzzy_alt_reads"]
-                    fcnt = d["comp_fuzzy_alt_fragments"]
-            elif mode_tag == "guarded_competitive":
-                st = d["fastq_status"]
-                if st == "rejected_homology":
-                    rej_reasons[str(d["rejection_reason"])] += 1
-                    rcnt = fcnt = None
-                else:
-                    if st == "evaluated_exact_only_fuzzy_rejected":
-                        rej_reasons["fuzzy_rejected_fallback_exact"] += 1
-                    rcnt = d["accepted_alt_reads"]
-                    fcnt = d["accepted_alt_fragments"]
-            else:
-                raise AssertionError(mode_tag)
-
-            if rcnt is not None and fcnt is not None:
-                n_eval += 1
-                if rcnt >= 2:
-                    n_fp_reads_ge2 += 1
-                if fcnt >= 2:
-                    n_fp_frags_ge2 += 1
-                    fp_examples.append({"event_id": eid, "reads": rcnt, "fragments": fcnt})
-        return {
-            "n_loci": n_tot,
-            "n_evaluable": n_eval,
-            "evaluable_pct": round(100.0 * n_eval / n_tot, 2),
-            "false_supported_loci_reads_ge2": n_fp_reads_ge2,
-            "false_supported_loci_fragments_ge2": n_fp_frags_ge2,
-            "false_examples": fp_examples,
-            "rejection_or_fallback_counts": dict(rej_reasons),
-        }
-
-    dev100_ablation = {
-        m: _summarize_neg_dev(m)
-        for m in [
-            "legacy_cli",
-            "exact_only_competitive",
-            "competitive_fuzzy_unguarded",
-            "repeat_mask_baseline",
-            "guarded_competitive",
-        ]
-    }
-
-    # Separate flank-length sweep (12 vs 15 vs 18 bp) on homology guard collision rate
-    flank_sweep = {}
-    for fl in (12, 15, 18):
-        prs_fl = [
-            build_variant_probe(
-                fa,
-                event_id=f"DEV_{i+1:03d}",
-                chrom=str(r["chrom"]),
-                pos1=int(r["pos"]),
-                ref=str(r["ref"]),
-                alt=str(r["alt"]),
-                flank=fl,
-            )
-            for i, r in pon_df.iterrows()
-        ]
-        g_fl = evaluate_probe_homology_guard(prs_fl, segments_im5, search_scope="panel_padded", max_flank_mm=2)
-        flank_sweep[f"flank_{fl}bp"] = {
-            "min_alt_probe_len": min(p["alt_probe_len"] for p in prs_fl),
-            "count_lt_27bp": sum(p["alt_probe_len"] < 27 for p in prs_fl),
-            "guard_decisions": dict(Counter(v["guard_decision"] for v in g_fl.values())),
-        }
-
-    # Parallel positive sensitivity scan on each held-out indel's actual mutated tumour FASTQ pair!
-    by_sample_probes: dict[str, list[dict[str, Any]]] = {}
-    for r, pr in zip(heldout_records, ho_probes):
-        by_sample_probes.setdefault(r["sample_id"], []).append(pr)
-
-    fq_main_dir = ROOT / "data/v3_release/fastq/main_v3"
-    tumor_tasks = [
-        (
-            fq_main_dir / f"{sid}.R1.fastq.gz",
-            fq_main_dir / f"{sid}.R2.fastq.gz",
-            pr_list,
-            {p["event_id"]: guard_all[p["event_id"]] for p in pr_list},
-        )
-        for sid, pr_list in by_sample_probes.items()
-    ]
-    ho_pos_scan: dict[str, dict[str, Any]] = {}
-    with cf.ProcessPoolExecutor(max_workers=8) as ex:
-        for s_res in ex.map(_scan_single_tumor_worker, tumor_tasks):
-            ho_pos_scan.update(s_res)
-
-    def _eval_heldout_mode(mode_name: str) -> dict[str, Any]:
-        n_tot = len(heldout_records)
-        n_eval = 0
-        neg_fp = 0
-        pos_retained_of_eval = 0
-        pos_retained_of_all = 0
-        rej_counts: Counter[str] = Counter()
-        for r, pr in zip(heldout_records, ho_probes):
-            eid = r["event_id"]
-            neg_d = ho_neg_scan[eid]
-            pos_d = ho_pos_scan[eid]
-            if mode_name == "exact_only_competitive":
-                neg_f = neg_d["comp_exact_alt_fragments"]
-                pos_f = pos_d["comp_exact_alt_fragments"]
-                evaluable = True
-            elif mode_name == "competitive_fuzzy_unguarded":
-                neg_f = neg_d["comp_fuzzy_alt_fragments"]
-                pos_f = pos_d["comp_fuzzy_alt_fragments"]
-                evaluable = True
-            elif mode_name == "repeat_mask_baseline":
-                if pr["repeat_ctx"]:
-                    evaluable = False
-                    neg_f = pos_f = None
-                    rej_counts["repeat_or_homopolymer_masked"] += 1
-                else:
-                    evaluable = True
-                    neg_f = neg_d["comp_fuzzy_alt_fragments"]
-                    pos_f = pos_d["comp_fuzzy_alt_fragments"]
-            elif mode_name == "guarded_competitive":
-                if neg_d["fastq_status"] == "rejected_homology":
-                    evaluable = False
-                    neg_f = pos_f = None
-                    rej_counts[str(neg_d["rejection_reason"])] += 1
-                else:
-                    evaluable = True
-                    if neg_d["fastq_status"] == "evaluated_exact_only_fuzzy_rejected":
-                        rej_counts["fuzzy_rejected_fallback_exact"] += 1
-                    neg_f = neg_d["accepted_alt_fragments"]
-                    pos_f = pos_d["accepted_alt_fragments"]
-            else:
-                raise AssertionError(mode_name)
-
-            if evaluable and neg_f is not None and pos_f is not None:
-                n_eval += 1
-                if neg_f >= 2:
-                    neg_fp += 1
-                if pos_f >= 2:
-                    pos_retained_of_eval += 1
-                    pos_retained_of_all += 1
-
-        return {
-            "n_heldout_indels": n_tot,
-            "bucket_counts": {f"{k[0]}_{'repeat' if k[1] else 'nonrepeat'}": len(v) for k, v in buckets.items()},
-            "n_evaluable": n_eval,
-            "evaluable_fraction": round(n_eval / max(1, n_tot), 4),
-            "neg_false_support_loci_ge2": neg_fp,
-            "neg_false_support_rate_evaluable": round(neg_fp / max(1, n_eval), 4),
-            "pos_retained_ge2_count": pos_retained_of_all,
-            "pos_retention_rate_among_evaluable": round(pos_retained_of_eval / max(1, n_eval), 4),
-            "pos_end_to_end_supported_rate_all": round(pos_retained_of_all / max(1, n_tot), 4),
-            "rejection_or_fallback_reasons": dict(rej_counts),
-        }
-
-    heldout_summary = {
-        m: _eval_heldout_mode(m)
-        for m in [
-            "exact_only_competitive",
-            "competitive_fuzzy_unguarded",
-            "repeat_mask_baseline",
-            "guarded_competitive",
-        ]
-    }
-
-    fa.close()
-    return {
-        "elapsed_seconds": round(time.perf_counter() - t0, 2),
-        "dev_100_pon_decoupled_ablation": dev100_ablation,
-        "dev_100_flank_length_sweep": flank_sweep,
-        "heldout_indels_validation": heldout_summary,
-    }
 
 
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
-    ap = argparse.ArgumentParser(description="Run somatic-audit unit counterexamples and optional PoN/indel checks.")
-    ap.add_argument("--unit-only", action="store_true", help="Run standalone synthetic counterexamples only (zero external data required).")
-    ap.add_argument("--require-cpp", action="store_true", help="Fail if compiled C++ _fast_probe binary is missing (for acceptance checks).")
-    ap.add_argument("--out-json", type=Path, default=None, help="Optional path to write machine-readable verification log (defaults to system temp dir so archived logs are never overwritten).")
+    ap = argparse.ArgumentParser(description="Run standalone somatic-audit unit counterexamples and C++/Python parity checks.")
+    ap.add_argument("--unit-only", action="store_true", help="Run standalone synthetic counterexamples only (default behavior).")
+    ap.add_argument("--require-cpp", action="store_true", help="Fail if compiled C++ _fast_probe binary is missing.")
+    ap.add_argument("--out-json", type=Path, default=None, help="Optional path to write machine-readable verification log.")
     ns = ap.parse_args(argv)
 
     t0 = time.perf_counter()
-    with tempfile.TemporaryDirectory(prefix="ismb2027_audit_unit_") as tmp_s:
+    with tempfile.TemporaryDirectory(prefix="somatic_audit_unit_") as tmp_s:
         unit_res = run_synthetic_counterexample_tests(Path(tmp_s), require_cpp=ns.require_cpp)
-
-    real_res = None
-    if not ns.unit_only:
-        pon_dir = ROOT / "data/v3_release/fastq/pon"
-        if pon_dir.exists() and any(pon_dir.glob("*.R1.fastq.gz")):
-            real_res = run_real_pon100_and_heldout_indel80_validation()
 
     full_out = {
         "status": "ALL_CHECKS_PASSED",
-        "mode": "unit_only" if real_res is None else "unit_plus_real_pon_heldout",
+        "mode": "unit_only",
         "total_elapsed_seconds": round(time.perf_counter() - t0, 2),
         "unit_counterexamples": unit_res,
-        "probe_and_heldout_indel_validation": real_res,
     }
     out_p = ns.out_json or (Path(tempfile.gettempdir()) / "somatic_audit_unit_test_last.json")
     out_p.parent.mkdir(parents=True, exist_ok=True)

@@ -126,6 +126,10 @@ def run_short_variant_audit(
                 atom_to_parents.setdefault(ak, []).append(
                     {
                         "parent_key": f"{pk[0]}:{pk[1]} {pk[2]}>{pk[3]}",
+                        "chrom": pk[0],
+                        "pos": pk[1],
+                        "ref": pk[2],
+                        "alt": pk[3],
                         "alt_index": pval.get("alt_index", 0),
                         "filters": pval.get("filters", []),
                         "passed": bool(pval.get("passed", False)),
@@ -178,6 +182,7 @@ def run_short_variant_audit(
     has_l3b = bam_path is not None
     bam_fh = pysam.AlignmentFile(str(bam_path), "rb") if has_l3b else None
     has_l2 = l2_map is not None
+    parent_bam_cache: dict[tuple[str, int, str, str], dict[str, Any]] = {}
 
     audited_events: list[dict[str, Any]] = []
     primary_label_counts: Counter[str] = Counter()
@@ -228,11 +233,32 @@ def run_short_variant_audit(
             else None
         )
 
+        parent_cis_hc_frags = 0
+        if bam_fh is not None and eq_parents:
+            for p_info in eq_parents:
+                pk_t = (p_info["chrom"], int(p_info["pos"]), p_info["ref"], p_info["alt"])
+                if pk_t not in parent_bam_cache:
+                    parent_bam_cache[pk_t] = inspect_bam_locus(
+                        bam_fh,
+                        fa,
+                        pk_t[0],
+                        pk_t[1],
+                        pk_t[2],
+                        pk_t[3],
+                        min_highconf_mapq=min_highconf_mapq,
+                        min_highconf_baseq=min_highconf_baseq,
+                    )
+                parent_cis_hc_frags = max(
+                    parent_cis_hc_frags,
+                    int(parent_bam_cache[pk_t].get("bam_cis_highconf_fragments") or 0),
+                )
+
         ev: dict[str, Any] = {
             **r,
             "layer2_injected": l2_map.get(eid, None) if l2_map is not None else None,
             "l3a": l3a_ev,
             "l3b": l3b_ev,
+            "parent_cis_highconf_fragments": parent_cis_hc_frags,
             # Flat summary mirrors for downstream TSV / backwards compatibility
             "fastq_status": l3a_ev["fastq_status"] if l3a_ev else "not_provided",
             "fastq_accepted_alt_fragments": l3a_ev["accepted_alt_fragments"] if l3a_ev else None,

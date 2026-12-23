@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-AUDITOR_VERSION = "2.0.1-ismb2027-rev1"
+AUDITOR_VERSION = "2.1.0-ismb2027"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 

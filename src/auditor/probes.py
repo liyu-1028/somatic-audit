@@ -198,7 +198,7 @@ def classify_read_legacy_cli(
     probe: dict[str, Any],
     max_flank_mm: int = 2,
 ) -> str:
-    """Exact reproduction of v3.3.0-nargab CLI non-competitive priority rule for regression."""
+    """Baseline non-competitive priority rule for regression comparison."""
     seq = read_seq.upper()
     alt_f = probe["alt_probe"]
     alt_r = revcomp(alt_f)
