@@ -670,7 +670,7 @@ def run_synthetic_counterexample_tests(tmp: Path, *, require_cpp: bool = False) 
     assert all(e["phase_evidence_status"] == "cis_spanning_fragments_observed" for e in aud_cis["events"]), aud_cis["events"]
     assert all(e["parent_cis_highconf_fragments"] == 4 for e in aud_cis["events"])
 
-    # 8e. Final-only VCF profile (lofreq_somatic) emits honest unobserved-stage label
+    # 8e. Final-only VCF profile (lofreq_somatic) emits unobserved-stage label
     fo_ev = {
         "modality": "SNV",
         "layer4_called_exact": False,
@@ -684,7 +684,19 @@ def run_synthetic_counterexample_tests(tmp: Path, *, require_cpp: bool = False) 
     )
     assert fo_attr["primary_label"] == "absent_from_final_vcf_internal_stage_unobserved", fo_attr
 
-    out["test_6_p0_alignment_phasing_and_final_only"] = {
+    # 8f. Exact call always takes top primary priority; probe flank mismatch stays secondary
+    flank_tp_ev = {
+        "modality": "SNV",
+        "layer4_called_exact": True,
+        "l3a": {"fastq_status": "evaluated_accepted", "comp_exact_alt_fragments": 1, "accepted_alt_fragments": 5},
+    }
+    flank_tp_attr = attribute_short_variant(
+        flank_tp_ev, has_l2=False, has_l3a=True, has_l3b=False, profile=PROFILES["lofreq_op_a"]
+    )
+    assert flank_tp_attr["primary_label"] == "called_exact_tp", flank_tp_attr
+    assert "fastq_exact_probe_flank_mismatch" in flank_tp_attr["secondary_observations"], flank_tp_attr
+
+    out["test_6_regression_alignment_phasing_and_priority"] = {
         "passed": True,
         "qcfail_hc_fragments": b_qc["bam_ao_highconf_fragments"],
         "ref_mq0_effective": b_rmq["bam_mapq0_frac_effective"],
@@ -692,6 +704,8 @@ def run_synthetic_counterexample_tests(tmp: Path, *, require_cpp: bool = False) 
         "dual_secondary": dual_attr["secondary_observations"],
         "parent_cis_statuses": [e["phase_evidence_status"] for e in aud_cis["events"]],
         "final_only_label": fo_attr["primary_label"],
+        "exact_tp_with_flank_mm_primary": flank_tp_attr["primary_label"],
+        "exact_tp_with_flank_mm_secondary": flank_tp_attr["secondary_observations"],
     }
 
     fa.close()

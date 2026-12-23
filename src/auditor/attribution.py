@@ -83,7 +83,6 @@ def compare_l3a_and_l3b(l3a_ind: dict[str, Any], l3b_ind: dict[str, Any]) -> str
 
 _PRIMARY_PRECEDENCE = [
     "called_exact_tp",
-    "fastq_exact_probe_flank_mismatch",
     "representation_mismatch_equivalent_called",
     "representation_difference_split_mnv",
     "template_injection_failure",
@@ -157,8 +156,10 @@ def attribute_short_variant(
         "phase_evidence_status": phase_evidence_status,
     }
 
-    # Exact Layer 4 call passed operating profile
+    # Exact Layer 4 call passed operating profile: primary_label is ALWAYS called_exact_tp;
+    # any flanking-mismatch probe discrepancy is recorded strictly as a secondary observation.
     if ev["layer4_called_exact"]:
+        sec_tp: list[str] = []
         if (
             has_l3a
             and l3a_ind["verdict"] == "supported_ge2"
@@ -167,20 +168,13 @@ def attribute_short_variant(
             and int(l3a_dict.get("comp_exact_alt_fragments", 0)) <= 1
             and int(l3a_dict.get("accepted_alt_fragments") or 0) >= 5
         ):
-            return {
-                "status": "diagnosed",
-                "confidence": "confirmed",
-                "primary_label": "fastq_exact_probe_flank_mismatch",
-                "secondary_observations": [],
-                "labels": ["fastq_exact_probe_flank_mismatch"],
-                **base_stages,
-            }
+            sec_tp.append("fastq_exact_probe_flank_mismatch")
         return {
             "status": "true_positive",
             "confidence": "confirmed",
             "primary_label": "called_exact_tp",
-            "secondary_observations": [],
-            "labels": ["called_exact_tp"],
+            "secondary_observations": sec_tp,
+            "labels": ["called_exact_tp", *sec_tp],
             **base_stages,
         }
 

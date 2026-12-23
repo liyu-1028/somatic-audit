@@ -483,32 +483,275 @@ def _audit_raw_vcf_hygiene() -> dict[str, Any]:
     }
 
 
+def _generate_missing_540_checkpoints(sg_df: pd.DataFrame) -> None:
+    """Generate any missing per-sample StressGrid checkpoints and raw pre-threshold VCFs
+    directly from raw ScienceDB V3 FASTQs (minimap2 + LoFreq + FreeBayes).
+    """
+    CKPT_DIR.mkdir(parents=True, exist_ok=True)
+    VCF_ARCHIVE.mkdir(parents=True, exist_ok=True)
+
+    # 1. Verify all 1,080 raw FASTQ files exist before touching reference/tools
+    missing_fqs = []
+    for r in sg_df.itertuples():
+        sid = str(r.sequencing_sample_id)
+        for suf in (".R1.fastq.gz", ".R2.fastq.gz"):
+            fp = FQ_DIR / f"{sid}{suf}"
+            if not fp.is_file():
+                missing_fqs.append(str(fp))
+    if missing_fqs:
+        raise FileNotFoundError(
+            f"Missing {len(missing_fqs)}/1,080 StressGrid FASTQ files under {FQ_DIR} "
+            f"(first missing: {missing_fqs[0]}). Download ScienceDB V3 (https://doi.org/10.57760/sciencedb.0131a) "
+            "and set SOMATIC_AUDIT_V3_DIR."
+        )
+
+    # 2. Verify required reference FASTA, minimap2 index, BED, truth TSV, and bioinformatics binaries
+    truth_tsv = DATA_V3 / "tabular/v3_truth_variants_grch38.tsv"
+    for label, pth in (
+        ("GRCh38 FASTA (SOMATIC_AUDIT_REF_FULL)", REF_FULL),
+        ("minimap2 index (SOMATIC_AUDIT_REF_MMI)", REF_MMI),
+        ("IM5 BED", IM5_BED),
+        ("V3 truth variants TSV", truth_tsv),
+    ):
+        if not pth.is_file():
+            raise FileNotFoundError(f"Required input for raw E2 generation not found: {label} at {pth}")
+    sam_exe = _require_bin(BIO_BIN, "samtools", "SOMATIC_AUDIT_BIO_BIN")
+    fb_exe = _require_bin(BIO_BIN, "freebayes", "SOMATIC_AUDIT_BIO_BIN")
+    lf_exe = _require_bin(CALLER_BIN, "lofreq", "SOMATIC_AUDIT_CALLER_BIN")
+    _require_bin(BIO_BIN, "minimap2", "SOMATIC_AUDIT_BIO_BIN")
+    env_bio = _env_with(BIO_BIN)
+    env_caller = _env_with(CALLER_BIN)
+
+    vars_df = pd.read_csv(truth_tsv, sep="\t")
+    tpl_ids = sorted(sg_df["template_id"].unique())
+    fa_init = pysam.FastaFile(str(REF_FULL))
+    truth_by_tpl: dict[str, list[dict[str, Any]]] = {tid: [] for tid in tpl_ids}
+    probes_by_tpl: dict[str, list[dict[str, Any]]] = {tid: [] for tid in tpl_ids}
+    all_unique_probes: list[dict[str, Any]] = []
+
+    sub_vars = vars_df[vars_df["SAMPLE_ID"].isin(set(tpl_ids))]
+    assert len(sub_vars) == 740, f"Expected 740 truth variants across 60 templates, got {len(sub_vars)}"
+    for idx, r in sub_vars.reset_index(drop=True).iterrows():
+        tid = str(r["SAMPLE_ID"])
+        c, p, rn, an = left_normalize(fa_init, str(r["chrom_hg38"]), int(r["pos_hg38"]), str(r["ref_hg38"]), str(r["alt_hg38"]))
+        eid = f"SG_{tid}_V{idx+1:03d}_{c}_{p}_{rn}_{an}"
+        item = {
+            "event_id": eid,
+            "template_id": tid,
+            "chrom": c,
+            "pos": p,
+            "ref": rn,
+            "alt": an,
+            "gene": str(r["Hugo_Symbol"]),
+            "fine_class": str(r["fine_class"]),
+            "repeat_ctx": bool(r["repeat_or_homopolymer"]),
+            "is_mnv": (len(rn) == len(an) and len(rn) > 1),
+        }
+        pr = build_variant_probe(fa_init, event_id=eid, chrom=c, pos1=p, ref=rn, alt=an, flank=12, repeat_ctx=item["repeat_ctx"])
+        truth_by_tpl[tid].append(item)
+        probes_by_tpl[tid].append(pr)
+        all_unique_probes.append(pr)
+
+    segs = load_reference_search_segments(fa_init, search_scope="panel_padded", panel_bed=IM5_BED, pad_bp=150, probes=all_unique_probes)
+    guard_all = evaluate_probe_homology_guard(all_unique_probes, segs, search_scope="panel_padded", max_flank_mm=2)
+    fa_init.close()
+
+    cells_order = [(p, d) for p in (0.10, 0.25, 0.60) for d in (30, 80, 180)]
+    for pur, dep in cells_order:
+        cell_tag = f"p{int(round(pur*100)):02d}_d{dep:03d}"
+        c_df = sg_df[(sg_df["purity"].astype(float) == pur) & (sg_df["target_depth"].astype(float).astype(int) == dep)].sort_values("sequencing_sample_id")
+        assert len(c_df) == 60
+        cell_arch = VCF_ARCHIVE / cell_tag
+        cell_arch.mkdir(parents=True, exist_ok=True)
+
+        todo_rows = []
+        for _, mrow in c_df.iterrows():
+            sid = str(mrow["sequencing_sample_id"])
+            cp = CKPT_DIR / f"{sid}.json"
+            lf_gz = cell_arch / f"{sid}.lofreq.raw.vcf.gz"
+            fb_gz = cell_arch / f"{sid}.freebayes.raw.vcf.gz"
+            if not (cp.is_file() and lf_gz.is_file() and fb_gz.is_file()):
+                todo_rows.append(mrow)
+        if not todo_rows:
+            continue
+
+        work_c = Path(os.environ.get("SOMATIC_AUDIT_TMP", "/tmp")) / f"somatic_audit_e2_{cell_tag}"
+        if work_c.exists():
+            shutil.rmtree(work_c, ignore_errors=True)
+        bam_dir = work_c / "bams"
+        bam_dir.mkdir(parents=True, exist_ok=True)
+        _single_pass_multiplex_align(
+            [{"sample_id": str(r["sequencing_sample_id"])} for r in todo_rows],
+            bam_dir,
+            work_c,
+            threads=10,
+        )
+
+        def _worker(mrow: Any) -> None:
+            sid = str(mrow["sequencing_sample_id"])
+            tid = str(mrow["template_id"])
+            seed = int(mrow["seed"])
+            r1 = FQ_DIR / f"{sid}.R1.fastq.gz"
+            r2 = FQ_DIR / f"{sid}.R2.fastq.gz"
+            bam_p = bam_dir / f"{sid}.bam"
+            t_items = truth_by_tpl[tid]
+            p_list = probes_by_tpl[tid]
+
+            fa_w = pysam.FastaFile(str(REF_FULL))
+            fq_res: dict[str, dict[str, Any]] = {}
+            if p_list:
+                sub_g = {p["event_id"]: guard_all[p["event_id"]] for p in p_list}
+                fq_res = scan_fastq_probes([r1, r2], p_list, probe_mode="guarded_competitive", max_flank_mm=2, guard_map=sub_g)
+
+            bam_res: dict[str, dict[str, Any]] = {}
+            if t_items:
+                with pysam.AlignmentFile(str(bam_p), "rb") as bf:
+                    for ti in t_items:
+                        bam_res[ti["event_id"]] = inspect_bam_locus(
+                            bf, fa_w, ti["chrom"], ti["pos"], ti["ref"], ti["alt"], min_highconf_mapq=20, min_highconf_baseq=20
+                        )
+
+            iq_bam = bam_dir / f"{sid}.iq.bam"
+            lf_tmp = bam_dir / f"{sid}.lofreq.raw.vcf"
+            subprocess.run([str(lf_exe), "indelqual", "--uniform", "35", "-o", str(iq_bam), str(bam_p)], check=True, stderr=subprocess.DEVNULL, env=env_caller)
+            subprocess.run([str(sam_exe), "index", str(iq_bam)], check=True, env=env_bio)
+            subprocess.run([str(lf_exe), "call", "-B", "-f", str(REF_FULL), "-l", str(IM5_BED), "--call-indels", "-o", str(lf_tmp), str(iq_bam)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env_caller)
+            iq_bam.unlink(missing_ok=True)
+            Path(str(iq_bam) + ".bai").unlink(missing_ok=True)
+
+            fb_tmp = bam_dir / f"{sid}.freebayes.raw.vcf"
+            with fb_tmp.open("w", encoding="utf-8") as fbo:
+                subprocess.run(
+                    [str(fb_exe), "-f", str(REF_FULL), "-t", str(IM5_BED), "--pooled-continuous", "--use-best-n-alleles", "4", "--max-complex-gap", "4", "-F", "0.01", "-C", "2", "-q", "20", "-m", "1", str(bam_p)],
+                    check=True, stdout=fbo, stderr=subprocess.DEVNULL, env=env_bio,
+                )
+            bam_p.unlink(missing_ok=True)
+            Path(str(bam_p) + ".bai").unlink(missing_ok=True)
+
+            lf_raw, lf_opa_ex, lf_opa_at, _ = load_vcf_calls(lf_tmp, fa_w, PROFILES["lofreq_op_a"])
+            _, lf_opb_ex, lf_opb_at, _ = load_vcf_calls(lf_tmp, fa_w, PROFILES["lofreq_op_b"])
+            fb_raw, fb_qa_ex, _, _ = load_vcf_calls(fb_tmp, fa_w, PROFILES["freebayes_qual_a"])
+            _, fb_q20_ex, _, _ = load_vcf_calls(fb_tmp, fa_w, PROFILES["freebayes_qual_20"])
+            _, fb_ao5_ex, _, _ = load_vcf_calls(fb_tmp, fa_w, PROFILES["freebayes_ao5_af4"])
+            _, fb_ao6_ex, _, _ = load_vcf_calls(fb_tmp, fa_w, PROFILES["freebayes_ao6_af2"])
+            fa_w.close()
+
+            _gzip_file(lf_tmp, cell_arch / f"{sid}.lofreq.raw.vcf.gz")
+            _gzip_file(fb_tmp, cell_arch / f"{sid}.freebayes.raw.vcf.gz")
+
+            ev_rows = []
+            for ti in t_items:
+                eid = ti["event_id"]
+                k = (ti["chrom"], ti["pos"], ti["ref"], ti["alt"])
+                fq_d = fq_res[eid]
+                bm_d = bam_res[eid]
+                lfc = lf_raw.get(k)
+                fbc = fb_raw.get(k)
+                lf_opa_atom_ok = k in lf_opa_ex
+                lf_opb_atom_ok = k in lf_opb_ex
+                if ti["is_mnv"]:
+                    comps = atomize_variant(*k)
+                    if comps and all(ck in lf_opa_at for ck in comps):
+                        lf_opa_atom_ok = True
+                    if comps and all(ck in lf_opb_at for ck in comps):
+                        lf_opb_atom_ok = True
+                ev_rows.append(
+                    {
+                        **ti,
+                        "fastq_status": fq_d["fastq_status"],
+                        "fastq_accepted_alt_fragments": fq_d["accepted_alt_fragments"],
+                        "bam_ao_fragments": bm_d["bam_ao_fragments"],
+                        "bam_ao_highconf_fragments": bm_d["bam_ao_highconf_fragments"],
+                        "bam_dp_highconf_fragments": bm_d["bam_dp_highconf_fragments"],
+                        "bam_mapq0_frac_effective": bm_d["bam_mapq0_frac_effective"],
+                        "lf_emitted": lfc is not None,
+                        "lf_qual": lfc["qual"] if lfc else None,
+                        "lf_af": lfc["af"] if lfc else None,
+                        "lf_op_a_exact": k in lf_opa_ex,
+                        "lf_op_b_exact": k in lf_opb_ex,
+                        "lf_op_a_atomised": lf_opa_atom_ok,
+                        "lf_op_b_atomised": lf_opb_atom_ok,
+                        "fb_emitted": fbc is not None,
+                        "fb_qual": fbc["qual"] if fbc else None,
+                        "fb_ao": fbc["ao"] if fbc else None,
+                        "fb_af": fbc["af"] if fbc else None,
+                        "fb_qual_a_exact": k in fb_qa_ex,
+                        "fb_qual_20_exact": k in fb_q20_ex,
+                        "fb_ao5_af4_exact": k in fb_ao5_ex,
+                        "fb_ao6_af2_exact": k in fb_ao6_ex,
+                    }
+                )
+            ckpt_payload = {
+                "status": "complete",
+                "sample_id": sid,
+                "template_id": tid,
+                "cell_tag": cell_tag,
+                "purity": pur,
+                "target_depth": dep,
+                "seed": seed,
+                "n_truth": len(t_items),
+                "is_zero_mut_ctrl": len(t_items) == 0,
+                "negctrl_fp_counts": {
+                    "lf_op_a": len(lf_opa_ex) if not t_items else 0,
+                    "lf_op_b": len(lf_opb_ex) if not t_items else 0,
+                    "fb_qual_a": len(fb_qa_ex) if not t_items else 0,
+                    "fb_qual_20": len(fb_q20_ex) if not t_items else 0,
+                    "fb_ao5_af4": len(fb_ao5_ex) if not t_items else 0,
+                    "fb_ao6_af2": len(fb_ao6_ex) if not t_items else 0,
+                },
+                "events": ev_rows,
+            }
+            (CKPT_DIR / f"{sid}.json").write_text(json.dumps(ckpt_payload), encoding="utf-8")
+
+        with cf.ThreadPoolExecutor(max_workers=8) as ex:
+            list(ex.map(_worker, todo_rows))
+        shutil.rmtree(work_c, ignore_errors=True)
+
+
 def _load_all_540_checkpoints() -> list[dict[str, Any]]:
     files = sorted(CKPT_DIR.glob("Grid_*.json"))
     if len(files) != 540:
         raise FileNotFoundError(
             f"Expected 540 StressGrid checkpoints in {CKPT_DIR} (found {len(files)}). "
-            "Run full E2 extraction without --from-archived after downloading ScienceDB V3 FASTQs."
+            "Run `python benchmark.py e2` with ScienceDB V3 FASTQs to generate them from scratch."
         )
     return [json.loads(p.read_text(encoding="utf-8")) for p in files]
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="E2 540-run StressGrid pre-threshold audit & ploidy intervention.")
-    ap.add_argument("--from-archived", action="store_true", help="Re-aggregate from archived 540 checkpoints + 1,080 VCFs and run fresh same-condition ploidy intervention.")
+    ap.add_argument(
+        "--from-archived",
+        action="store_true",
+        help="Re-aggregate from precomputed 540 checkpoints + 1,080 archived VCFs and run fresh same-condition ploidy intervention.",
+    )
     ns = ap.parse_args(argv)
 
     t0 = time.perf_counter()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    if not ns.from_archived:
-        # Check if archived checkpoints + 1,080 VCFs already exist locally
-        if len(list(CKPT_DIR.glob("Grid_*.json"))) == 540 and len(list(VCF_ARCHIVE.glob("*/*.vcf.gz"))) == 1080:
-            print("[E2] Found complete 540 checkpoints + 1,080 archived VCFs; re-aggregating + running fresh ploidy intervention.", flush=True)
-        else:
+    man_df = pd.read_csv(ROOT / "manifests/v3_sequencing_sample_manifest_1248.tsv", sep="\t")
+    sg_df = man_df[man_df["cohort"] == "StressGrid"].copy()
+    assert len(sg_df) == 540, f"Expected 540 StressGrid rows in manifest, got {len(sg_df)}"
+
+    has_full_cache = (
+        len(list(CKPT_DIR.glob("Grid_*.json"))) == 540
+        and len(list(VCF_ARCHIVE.glob("*/*.lofreq.raw.vcf.gz"))) == 540
+        and len(list(VCF_ARCHIVE.glob("*/*.freebayes.raw.vcf.gz"))) == 540
+    )
+    if ns.from_archived:
+        if not has_full_cache:
             raise FileNotFoundError(
-                f"Full 540-run raw FASTQs not present at {FQ_DIR} and cached VCFs incomplete at {VCF_ARCHIVE}. "
-                "Download ScienceDB V3 (https://doi.org/10.57760/sciencedb.0131a) and set SOMATIC_AUDIT_V3_DIR."
+                f"--from-archived requested, but complete 540 checkpoints ({CKPT_DIR}) and "
+                f"1,080 raw VCFs ({VCF_ARCHIVE}) are not present."
             )
+        exec_mode = "archived_reextraction"
+    else:
+        if not has_full_cache:
+            _generate_missing_540_checkpoints(sg_df)
+            exec_mode = "fresh_raw_fastq_run"
+        else:
+            print("[E2] Found complete 540 checkpoints + 1,080 archived VCFs; aggregating + running fresh ploidy intervention.", flush=True)
+            exec_mode = "archived_reextraction"
 
     all_ckpts = _load_all_540_checkpoints()
     assert len(all_ckpts) == 540
@@ -657,7 +900,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     manifest = build_run_manifest(
         run_id="SOMATIC_AUDIT_E2_STRESSGRID",
-        execution_mode="fresh_extraction",
+        execution_mode=exec_mode,
         config=cfg,
         inputs={"sample_manifest": ROOT / "manifests/v3_sequencing_sample_manifest_1248.tsv"},
     )
