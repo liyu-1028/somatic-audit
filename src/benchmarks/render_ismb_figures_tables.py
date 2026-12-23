@@ -294,7 +294,7 @@ def render_fig1(e1: dict[str, Any]) -> None:
     d12 = e1["dev_100_pon_primary_12bp"]
     d15 = e1["dev_100_pon_sensitivity_15bp"]
     pon_specs = [
-        ("Legacy\n12 bp", d12["legacy_non_competitive"], C_GRAY),
+        ("Legacy\n12 bp\n(reads)", d12["legacy_non_competitive"], C_GRAY),
         ("Unguard.\nfz 12 bp", d12["competitive_fuzzy_unguarded"], C_VERMIL),
         ("Exact\n12 bp", d12["exact_only_competitive"], C_SKY),
         ("Rep-mask\n12 bp", d12["repeat_mask_baseline"], "#94A3B8"),
@@ -307,28 +307,30 @@ def render_fig1(e1: dict[str, Any]) -> None:
     fps = [s[1]["false_loci_fragments_ge2"] for s in pon_specs]
     cols1 = [s[2] for s in pon_specs]
 
-    # Plot symlog-scaled false-hit counts on left bars + annotate exact false-locus ratio & evaluable %
+    # Plot symlog-scaled false-hit counts on left bars + separate reads (Legacy) vs fragments (competitive)
     bars1 = ax1.bar(x1, hits, width=0.58, color=cols1, edgecolor="white", linewidth=0.5)
+    ax1.axvline(0.5, color="#94A3B8", linestyle=":", linewidth=0.9)
     ax1.set_yscale("symlog", linthresh=10)
     ax1.set_ylim(0, 3800)
     for i, bar in enumerate(bars1):
         h = bar.get_height()
-        lbl_top = f"{h} hits\n{fps[i]}/{evals[i]} FP"
+        unit = "rds" if i == 0 else "frg"
+        lbl_top = f"{h} {unit}\n{fps[i]}/{evals[i]} FP"
         ax1.text(
             bar.get_x() + bar.get_width() / 2.0,
             max(h, 4) * 1.18 + 1.5,
             lbl_top,
             ha="center",
             va="bottom",
-            fontsize=5.2,
+            fontsize=5.1,
             color=C_VERMIL if fps[i] > 0 else C_DARK,
             fontweight="bold" if i in (4, 5) else "normal",
             linespacing=1.1,
         )
     ax1.set_xticks(x1)
-    ax1.set_xticklabels([s[0] for s in pon_specs], fontsize=6.2)
-    ax1.set_ylabel("Total WT false hits (6.79M reads)")
-    ax1.set_title("(c) PoN (n=100): Guard clears WT hits at 99% eval.", loc="left", fontsize=7.6, pad=6)
+    ax1.set_xticklabels([s[0] for s in pon_specs], fontsize=6.0)
+    ax1.set_ylabel("WT hits (reads: Legacy; frags: others)")
+    ax1.set_title("(c) PoN (n=100): Guard clears ≥2-frag loci (99% eval.)", loc="left", fontsize=7.4, pad=6)
     ax1.grid(axis="y", linestyle="--", alpha=0.35, linewidth=0.6)
     ax1.text(
         0.98,
@@ -489,15 +491,15 @@ def render_fig2(e2: dict[str, Any]) -> None:
     ax_d.legend(frameon=False, loc="lower left", bbox_to_anchor=(-0.02, 1.005), ncol=2, fontsize=5.7, handlelength=1.2, columnspacing=0.7)
     ax_d.grid(axis="y", linestyle="--", alpha=0.35, linewidth=0.6)
 
-    # Panel E: FreeBayes Depth-Inversion Trajectory at p=25% with 60-template Bootstrap 95% CIs
-    # + direct same-condition --ploidy 20 intervention curve overlay!
+    # Panel E: FreeBayes Depth-Inversion Trajectory at p=25% (full n=740 with 60-tpl CIs)
+    # alongside same-subset (n=282) p=2 vs p=20 Q20 intervention curves (explicitly separated!)
     ax_e = fig.add_subplot(gs[1, 1])
     p25_tags = ["p25_d030", "p25_d080", "p25_d180"]
     series = [
-        ("fq_support", "FASTQ support (540)", C_BLUE, "--", "o"),
-        ("fb_ao5_af4", "FB AO≥5 & AF≥4%", C_GREEN, "-", "s"),
-        ("fb_qual_a", "FB p=2 QUAL≥0.0101", C_VERMIL, "-", "^"),
-        ("fb_qual_20", "FB p=2 QUAL≥20", C_GRAY, ":", "v"),
+        ("fq_support", "FASTQ sup. (n=740)", C_BLUE, "--", "o"),
+        ("fb_ao5_af4", "FB AO5/AF4 (n=740)", C_GREEN, "-", "s"),
+        ("fb_qual_a", "FB p=2 QUAL_A (n=740)", C_VERMIL, "-", "^"),
+        ("fb_qual_20", "FB p=2 Q20 (n=740)", C_GRAY, ":", "v"),
     ]
     for key, lbl, col, ls, mk in series:
         pts = [100.0 * c_int[t]["cluster_boot60_ci95"][key][0] for t in p25_tags]
@@ -505,31 +507,33 @@ def render_fig2(e2: dict[str, Any]) -> None:
         his = [100.0 * (c_int[t]["cluster_boot60_ci95"][key][2] - c_int[t]["cluster_boot60_ci95"][key][0]) for t in p25_tags]
         ax_e.errorbar(depths, pts, yerr=[los, his], color=col, linestyle=ls, marker=mk, markersize=4.5, capsize=2.5, linewidth=1.35, label=lbl)
 
-    # Overlay same-condition ploidy=20 QUAL>=20 intervention from e2 ledger!
+    # Overlay BOTH p=2 and p=20 Q20 on the identical 282-variant subset (no 60-tpl CIs applied)
     pl_rows = e2["same_condition_ploidy_intervention_p25"]["rows"]
-    p20_q20 = [r["qual_20_pct"] for r in sorted([x for x in pl_rows if x["ploidy"] == 20], key=lambda x: x["depth"])]
-    ax_e.plot(depths, p20_q20, color=C_PURPLE, linestyle="-.", marker="D", markersize=4.2, linewidth=1.3, label="FB p=20 QUAL≥20 (interv.)")
+    p2_q20_sub = [r["qual_20_pct"] for r in sorted([x for x in pl_rows if x["ploidy"] == 2], key=lambda x: x["depth"])]
+    p20_q20_sub = [r["qual_20_pct"] for r in sorted([x for x in pl_rows if x["ploidy"] == 20], key=lambda x: x["depth"])]
+    ax_e.plot(depths, p20_q20_sub, color=C_PURPLE, linestyle="-.", marker="D", markersize=4.2, linewidth=1.35, label="FB p=20 Q20 (n=282)")
+    ax_e.plot(depths, p2_q20_sub, color="#9333EA", linestyle=":", marker="x", markersize=4.5, linewidth=1.1, label="FB p=2 Q20 (n=282)")
 
     inv = e2["p25_freebayes_depth_inversion_180_minus_30"]
     y_inv = c_int["p25_d180"]["fb_qual_a_pct"]
     ax_e.annotate(
-        f"p=2 inversion: {inv['diff_pp']:+.1f} pp\n(95% CI {inv['ci95_pp'][0]:.1f} to {inv['ci95_pp'][1]:.1f})",
+        f"n=740 QUAL_A: {inv['diff_pp']:+.1f} pp\n(95% CI {inv['ci95_pp'][0]:.1f} to {inv['ci95_pp'][1]:.1f})",
         xy=(180, y_inv),
-        xytext=(68, 28),
+        xytext=(58, 28),
         arrowprops=dict(arrowstyle="->", color=C_VERMIL, lw=1.0),
-        fontsize=5.9,
+        fontsize=5.8,
         color=C_VERMIL,
         fontweight="bold",
     )
     ax_e.text(
         191,
         52,
-        "Eq. (8) heuristic:\nv ≈ 12.5% < v* (15–17%)\n⇒ p=2 QUAL↓, p=20 rescues",
+        f"n=282 subset (Q20, 180×):\np=2: {p2_q20_sub[2]:.1f}% (29/282)\np=20: {p20_q20_sub[2]:.1f}% (271/282)",
         ha="right",
         va="center",
         fontsize=5.4,
         color=C_DARK,
-        bbox=dict(boxstyle="round,pad=0.30", facecolor="#FEF2F2", edgecolor=C_VERMIL, linewidth=0.65),
+        bbox=dict(boxstyle="round,pad=0.30", facecolor="#F5F3FF", edgecolor=C_PURPLE, linewidth=0.65),
     )
     ax_e.set_xticks(depths)
     ax_e.set_xticklabels(["30×", "80×", "180×"])
@@ -538,8 +542,8 @@ def render_fig2(e2: dict[str, Any]) -> None:
     ax_e.set_ylim(0, 106)
     ax_e.set_xlabel("Sequencing depth (at 25% purity)")
     ax_e.set_ylabel("Recall / Support (% ± 95% CI)")
-    ax_e.set_title(f"(e) Diploid QUAL drops {inv['diff_pp']:.1f} pp; p=20 rescues", loc="left", fontsize=7.4, pad=34)
-    ax_e.legend(frameon=False, loc="lower left", bbox_to_anchor=(-0.03, 1.005), ncol=2, fontsize=5.3, handlelength=1.3, columnspacing=0.6)
+    ax_e.set_title(f"(e) p=2 QUAL_A drops {inv['diff_pp']:.1f} pp; p=20 raises Q20", loc="left", fontsize=7.3, pad=36)
+    ax_e.legend(frameon=False, loc="lower left", bbox_to_anchor=(-0.03, 1.005), ncol=2, fontsize=5.2, handlelength=1.25, columnspacing=0.55)
     ax_e.grid(axis="y", linestyle="--", alpha=0.35, linewidth=0.6)
 
     _save(fig, "fig2_stressgrid_mechanisms")
@@ -595,7 +599,7 @@ def render_fig3(e2: dict[str, Any], e3: dict[str, Any]) -> None:
     ax1.set_ylim(0, 128)
     ax1.text(0.02, 0.96, "Bar labels: atomised FP/Mb", transform=ax1.transAxes, ha="left", va="top", fontsize=6.0, style="italic", color=C_GRAY)
     ax1.set_ylabel("Atomised high-confidence recall (%)")
-    ax1.set_title("(a) Atomisation clears Mutect2 FPs; VarDict inflates", loc="left", fontsize=7.3, pad=18)
+    ax1.set_title("(a) Atomisation lowers Mutect2 tumour FPs; VarDict splits", loc="left", fontsize=7.0, pad=18)
     ax1.grid(axis="y", linestyle="--", alpha=0.35, linewidth=0.6)
     ax1.legend(frameon=False, loc="lower left", bbox_to_anchor=(0.0, 1.005), ncol=3, fontsize=6.0, handlelength=1.2, columnspacing=0.8)
 
@@ -649,7 +653,7 @@ def render_fig3(e2: dict[str, Any], e3: dict[str, Any]) -> None:
     ax2.set_xlim(0, 100)
     ax2.set_xticks([0, 25, 50, 75, 100])
     ax2.set_xlabel("Recall (%)")
-    ax2.set_title("(b) Exact matching causes a symmetric MNV trap", loc="left", fontsize=7.3, pad=18)
+    ax2.set_title("(b) Exact matching biases split-SNV vs. MNV callers", loc="left", fontsize=7.1, pad=18)
     ax2.grid(axis="x", linestyle="--", alpha=0.35, linewidth=0.6)
     ax2.legend(frameon=False, loc="lower left", bbox_to_anchor=(0.0, 1.005), ncol=2, fontsize=6.0, handlelength=1.2, columnspacing=0.8)
 

@@ -4,7 +4,7 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25489132.svg)](https://doi.org/10.5281/zenodo.25489132)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Standalone, deterministic **mechanistic multi-layer evidence auditor** (`src/auditor`, version `2.1.0-ismb2027`) and reproducible three-benchmark evaluation suite (**E1–E3**) accompanying our **ISMB/ECCB 2027 (Genome Sequence Analysis)** submission:
+Standalone, deterministic **mechanistic multi-layer evidence auditor** (`src/auditor`, version `2.2.0-ismb2027`) and reproducible three-benchmark evaluation suite (**E1–E3**) accompanying our **ISMB/ECCB 2027 (Genome Sequence Analysis)** submission:
 
 > *Mechanistic multi-layer evidence auditing disentangles physical support, alignment ambiguity, and algorithmic failure in somatic cancer sequencing*
 
@@ -92,10 +92,15 @@ docker run --rm somatic-audit
 | **Level 2 (E1 & E2 synthetic cohorts)** | E1 guarded probe ablation (100 PoN loci + 76 held-out indels from `manifests/e1_*.tsv`) and E2 540-sample StressGrid pre-threshold audit + same-condition `--ploidy {2,10,20}` intervention + 99-MNV audit (`benchmark.py e1`, `benchmark.py e2`) | Science Data Bank V3 (`DOI: 10.57760/sciencedb.0131a`) + GRCh38 FASTA | E1: `~2.5 min`; E2: `~4.6 h` (peak 11.8 GB RSS) |
 | **Level 3 (E3 wet-lab SEQC2)** | E3 21 region×condition wet-lab SEQC2 runs (`13` unique HCC1395/HCC1395BL BAM pairs; Mutect2, LoFreq somatic, VarDictJava; `benchmark.py e3`) | Public SEQC2 HCC1395/HCC1395BL (`manifests/seqc2_source_manifest.tsv`, NCBI BioProject `PRJNA504037`, truth `v1.2.1` + HC BED `v1.2`) + GRCh38 primary FASTA | `~54 min` (peak 4.7 GB RSS) |
 
-### Environment Variables & SEQC2 Region Preparation (Levels 2–3)
-When running Level 2/3 benchmarks outside Docker, place `samtools`, `bcftools`, `minimap2`, `freebayes`, `lofreq`, `gatk`, and `vardict-java` on `PATH` (or override paths via `SOMATIC_AUDIT_BIO_BIN`, `SOMATIC_AUDIT_CALLER_BIN`, `SOMATIC_AUDIT_GATK_BIN`, `SOMATIC_AUDIT_VARDICT_BIN`, `SOMATIC_AUDIT_V3_DIR`, `SOMATIC_AUDIT_REF_PRIMARY`, `SOMATIC_AUDIT_REF_FULL`, `SOMATIC_AUDIT_REF_MMI`, `SOMATIC_AUDIT_SEQC2_BAMS`, and `SOMATIC_AUDIT_SEQC2_TRUTH`).
+### Environment Variables & SEQC2 Region/BED Preparation (Levels 2–3)
+When running Level 2/3 benchmarks outside Docker, place `samtools`, `bcftools`, `bedtools`, `minimap2`, `freebayes`, `lofreq`, `gatk`, and `vardict-java` on `PATH` (or override paths via `SOMATIC_AUDIT_BIO_BIN`, `SOMATIC_AUDIT_CALLER_BIN`, `SOMATIC_AUDIT_GATK_BIN`, `SOMATIC_AUDIT_VARDICT_BIN`, `SOMATIC_AUDIT_V3_DIR`, `SOMATIC_AUDIT_REF_PRIMARY`, `SOMATIC_AUDIT_REF_FULL`, `SOMATIC_AUDIT_REF_MMI`, `SOMATIC_AUDIT_SEQC2_BAMS`, and `SOMATIC_AUDIT_SEQC2_TRUTH`).
 
-To prepare the region-sliced SEQC2 BAMs listed in `manifests/seqc2_source_manifest.tsv`:
+**Three explicit E2 execution paths:**
+1. **Raw FASTQ full rerun (`python benchmark.py e2`):** When checkpoints/VCFs are absent, aligns all 540 StressGrid PE150 FASTQ pairs (`1,080` files from ScienceDB V3) with `minimap2`, calls pre-threshold LoFreq & FreeBayes, builds all 540 checkpoints + 1,080 VCFs, runs the 24-sample same-condition `--ploidy {2,10,20}` intervention, and audits all 99 MNV observations (`~4.6 h`).
+2. **Cached checkpoint/VCF re-extraction (`python src/benchmarks/exp2_stressgrid_full540.py --from-archived`):** Re-aggregates precomputed 540 checkpoints + 1,080 VCFs and reruns the 24-sample ploidy intervention and 99-MNV audit (`~25 min`).
+3. **Ledger verification & figure regeneration (`python benchmark.py reconcile` && `python benchmark.py figures`):** Verifies live `code_sha256` provenance and all E1–E3 conservation invariants directly from `evaluation/ledgers/` with zero large downloads (`< 5 s`).
+
+To prepare the region-sliced SEQC2 BAMs and high-confidence BEDs listed in `manifests/seqc2_source_manifest.tsv` (using 0-based half-open BED coordinates so `Primary_chr22` `[20005000, 22000000)` and `Extended_chr22` `[22000000, 24000000)` share zero overlapping bases):
 ```bash
 # 1. Slice each downloaded WGS BAM to chr22:20,000,000-24,010,000 and remove marked duplicates (0x400)
 samtools view -b -F 0x400 <downloaded.bwa.dedup.bam> chr22:20000000-24010000 -o <local_bam_name>
@@ -103,13 +108,17 @@ samtools index <local_bam_name>
 # 2. Slice WES_FD_{T,N}_1.bwa.dedup.bam to IM5_compact_grch38.bed (-L) with -F 0x400 and index
 samtools view -b -F 0x400 -L IM5_compact_grch38.bed <downloaded_wes.bam> -o <local_wes_bam>
 samtools index <local_wes_bam>
+# 3. Intersect SEQC2 High-Confidence_Regions_v1.2.bed to produce the three callable HC BEDs
+printf "chr22\t20005000\t22000000\n" | bedtools intersect -a - -b High-Confidence_Regions_v1.2.bed | bedtools sort | bedtools merge > chr22_20p005_22_hc.bed   # 1,501,650 bp (1.502 Mb)
+printf "chr22\t22000000\t24000000\n" | bedtools intersect -a - -b High-Confidence_Regions_v1.2.bed | bedtools sort | bedtools merge > chr22_22_24_hc.bed      # 1,889,762 bp (1.890 Mb)
+bedtools intersect -a IM5_compact_grch38.bed -b High-Confidence_Regions_v1.2.bed | bedtools sort | bedtools merge > im5_hc.bed                                # 1,033,300 bp (1.033 Mb)
 ```
 
 ---
 
 ## Data Availability & Citation
 
-- **Archival software release (Zenodo Concept DOI, resolves to latest version):** `https://doi.org/10.5281/zenodo.25489132` (current release tag `v2.1.0-ismb2027`; previous snapshot `v2.0.1-ismb2027-rev1` preserved at `https://doi.org/10.5281/zenodo.25489133`).
+- **Archival software release (Zenodo Concept DOI, resolves to latest version):** `https://doi.org/10.5281/zenodo.25489132` (current release tag `v2.2.0-ismb2027`; prior snapshots preserved at `v2.1.0-ismb2027` [`https://doi.org/10.5281/zenodo.25552455`] and `v2.0.1-ismb2027-rev1` [`https://doi.org/10.5281/zenodo.25489133`]).
 - **V3 MSK-IMPACT synthetic pan-cancer benchmark dataset:** Science Data Bank (`https://doi.org/10.57760/sciencedb.0131a`).
 - **Wet-lab somatic validation dataset:** SEQC2 HCC1395/HCC1395BL reference cohorts (Fang *et al.*, *Nature Biotechnology* 2021; NCBI BioProject `PRJNA504037`; exact FTP URLs and MD5s in `manifests/seqc2_source_manifest.tsv`).
 - **License:** MIT (`LICENSE`). Citation metadata is provided in `CITATION.cff`.
