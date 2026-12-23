@@ -116,7 +116,7 @@ def render_fig1(e1: dict[str, Any]) -> None:
     ax_a.set_xlim(0, 1.0)
     ax_a.set_ylim(0, 1.0)
     ax_a.axis("off")
-    ax_a.set_title("(a) Real loci separate four VCF-miss mechanisms", loc="left", fontsize=8.0, pad=5)
+    ax_a.set_title("(a) Four audit scenarios across three real loci", loc="left", fontsize=8.0, pad=5)
 
     pill_specs = [
         ("L3a FASTQ\nC++17 guard", "#E8F4FA", C_BLUE),
@@ -150,11 +150,11 @@ def render_fig1(e1: dict[str, Any]) -> None:
 
     ax_a.plot([0.01, 0.99], [0.71, 0.71], color=C_DARK, linewidth=0.7)
     hdrs = [
-        (0.02, "Real locus (VCF miss)", "left"),
+        (0.02, "Scenario (real locus)", "left"),
         (0.395, "L3a FQ", "center"),
         (0.555, "L3b BAM", "center"),
-        (0.725, "L4 Raw VCF", "center"),
-        (0.98, "Mechanism", "right"),
+        (0.715, "L4 Raw VCF", "center"),
+        (0.98, "Label", "right"),
     ]
     for hx, htxt, ha in hdrs:
         ax_a.text(hx, 0.67, htxt, ha=ha, va="center", fontsize=5.1, fontweight="bold", color=C_DARK)
@@ -193,7 +193,7 @@ def render_fig1(e1: dict[str, Any]) -> None:
             "N/A\n(BAM-only)",
             "17 TT, 76 CC\n(0 split-ALT)",
             "MNV PASS",
-            "MNV trap (cis)",
+            "Intact MNV (cis)",
             "#E8F6F1",
             C_GREEN,
         ),
@@ -206,7 +206,7 @@ def render_fig1(e1: dict[str, Any]) -> None:
         ax_a.text(0.395, y_row + 0.062, c_fq, ha="center", va="center", fontsize=4.9, color=C_DARK, linespacing=1.12)
         ax_a.text(0.555, y_row + 0.062, c_bm, ha="center", va="center", fontsize=4.9, color=C_DARK, linespacing=1.12)
         ax_a.text(0.725, y_row + 0.062, c_vcf, ha="center", va="center", fontsize=4.85, color=C_DARK)
-        _draw_box(ax_a, 0.822, y_row + 0.022, 0.16, 0.081, mech, fc=badge_col, ec=badge_col, lw=0.4, fs=4.75, bold=True, tc="white", radius=0.016)
+        _draw_box(ax_a, 0.818, y_row + 0.022, 0.165, 0.081, mech, fc=badge_col, ec=badge_col, lw=0.4, fs=4.55, bold=True, tc="white", radius=0.016)
         y_row -= 0.145
 
     ax_a.text(
@@ -424,14 +424,14 @@ def render_fig2(e2: dict[str, Any]) -> None:
         return m
 
     gs_top = gridspec.GridSpecFromSubplotSpec(1, 4, subplot_spec=gs[0, :], width_ratios=[1.0, 1.0, 1.0, 0.075], wspace=0.22)
-    m_fq = _mat(lambda c: c["fq_support_pct_all"])
-    m_lf = _mat(lambda c: c["lf_op_a_cond_fq_pct"])
-    m_fb = _mat(lambda c: c["fb_qual_a_cond_fq_pct"])
+    m_fq = _mat(lambda c: 100.0 * c["n_fq_supported"] / c["n_truth"])
+    m_lf = _mat(lambda c: 100.0 * c["lf_op_a_s1d1"] / c["n_fq_supported"] if "lf_op_a_s1d1" in c else c["lf_op_a_cond_fq_pct"])
+    m_fb = _mat(lambda c: 100.0 * c["fb_qual_a_s1d1"] / c["n_fq_supported"] if "fb_qual_a_s1d1" in c else c["fb_qual_a_cond_fq_pct"])
 
     panels = [
-        (m_fq, f"(a) FASTQ support hits {c_int['p10_d180']['fq_support_pct_all']:.1f}%\n(10% / 180×; n=740/cell)"),
-        (m_lf, f"(b) LoFreq OP_A stalls at {c_int['p10_d180']['lf_op_a_cond_fq_pct']:.1f}%\n(recall | sup., QUAL≥20, AF≥4%)"),
-        (m_fb, "(c) FreeBayes QUAL_A collapses\n(recall | sup., QUAL≥0.0101)"),
+        (m_fq, "(a) FASTQ support (≥2 frags)\n(n=740/cell)"),
+        (m_lf, "(b) LoFreq OP_A recall | sup.\n(QUAL≥20, AF≥4%)"),
+        (m_fb, "(c) FreeBayes QUAL_A recall | sup.\n(QUAL≥0.0101, AF≥4%)"),
     ]
     im_last = None
     for idx, (mat, title) in enumerate(panels):

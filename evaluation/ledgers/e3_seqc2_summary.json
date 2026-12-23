@@ -1,31 +1,31 @@
 {
   "run_manifest": {
     "run_id": "SOMATIC_AUDIT_E3_SEQC2_21RUNS",
-    "timestamp_utc": "2026-12-23T02:46:08Z",
+    "timestamp_utc": "2026-12-23T07:42:58Z",
     "execution_mode": "fresh_extraction",
-    "auditor_version": "2.2.1-ismb2027",
+    "auditor_version": "2.2.2-ismb2027",
     "auditor_module_dir": "src/auditor",
-    "code_sha256": "1137e70b97ee499f47496c5d8801e09e79265f651b992d6b0e01a502aa310487",
+    "code_sha256": "3de2532985ddb1bf992fd7af49e3a2fb7afb603ea39d6bea5231b7634d62c5bd",
     "module_file_sha256": {
       "audit_cli.py": "466c412ec5203654f828e7b2c7ebc06662d93da9b33c8bd560d1e6a1d25700f0",
       "benchmark.py": "b6f1b80203b02731099946c30a7c5ad44e14de25620df16ab6dd0d03c59847cf",
       "src/auditor/__init__.py": "0e30c2c91280707310ea6b16d36d1280e12a1ab5d603f5d16d4e51e38dbda709",
       "src/auditor/_fast_probe.cpp": "bf0d3ff91ffdb83d1fb11a2f7275311adddf8e840511f4c47b2a1cb24679edcd",
       "src/auditor/attribution.py": "cc0916722dcf173e8a9527bdfeb28638db6fd210c1b5ec4ceaa9261684168d90",
-      "src/auditor/bam_inspect.py": "61e11888b6da7f6fbf2590fc25d881efacc5782e34c9f7df2adc9a3771364729",
+      "src/auditor/bam_inspect.py": "2da370dbc9f240644b719a723bf0703b2222e01acb35e0888d566fa309d38c27",
       "src/auditor/cli.py": "ad142964892e4928b6631ef8009429af859553faf0c36fd34b132af67519666e",
       "src/auditor/probes.py": "724583f2170821b1043a8ac4c47d9d554e715bcca3d20ec1b191ee3579c9778e",
-      "src/auditor/provenance.py": "2809a72e30b679e214188e510db1c22a2b63164c7aeeacbe6d2bd3c2038a4cd0",
+      "src/auditor/provenance.py": "170dabd0ccaab02ac3d48e690ce1b9bdaa3d839b564a1355370da6b4e533829a",
       "src/auditor/scoring.py": "d0875dd81e3230cf590d13f6c4bdb94f7351af7f2859dc77b22def0878b0ce21",
-      "src/auditor/test_audit_checklist.py": "7bd191b32250170f9e545611d857584a2981f1fe34214c700bccfb13840d3349",
-      "src/auditor/vcf_parse.py": "54d70a870bbeb088815be08dc7882fcf529e495ca15a979636c65b24d7319647",
+      "src/auditor/test_audit_checklist.py": "f269051b4e98e9e6cef4f3d8bcdd9e98f53653b4b620b27f949ce7e63a0ebf4d",
+      "src/auditor/vcf_parse.py": "849c6188a084100dd5605cbf6df75a37fb4e266686f41fb1696da1249aaec750",
       "src/benchmarks/__init__.py": "d3c16b9f5155e72e20b433e6a188ffda2463f02ff59d56d04368d791b7607cb8",
       "src/benchmarks/exp1_attribution_and_probes.py": "24a6558ea81b1d5d0d53df6596874a2c14a3249cd51bbfd63b275fd1aad9f806",
-      "src/benchmarks/exp2_stressgrid_full540.py": "967108b7bd5f1849a170ec396dbdea9f6cf550faea97b84bbecf3bdb17974b53",
-      "src/benchmarks/exp3_wetlab_seqc2_paired.py": "dc3f80870abf9ccc4b99de794c4a1ab8fafac1a0acf7efe64c0aabe68367c169",
+      "src/benchmarks/exp2_stressgrid_full540.py": "bfe4255d9369ae1d4e41ed05def427a2b2b3b791f9f503238deaa4ebfaeef0b5",
+      "src/benchmarks/exp3_wetlab_seqc2_paired.py": "2550ee2ad3e41bddd584bd3a9effbde2e2bd7a0210f8074e016b30a497d28705",
       "src/benchmarks/fast_align.py": "a52ebbc8a6b747395055b84e9d0a3e811f9d5d3c18255c45c7a2ab461adead8e",
-      "src/benchmarks/reconcile_ismb2027.py": "c2af28a559f1b99e3c3f1f720989da35d61f1f6ed7fb6f322ef5d6d4121866fd",
-      "src/benchmarks/render_ismb_figures_tables.py": "b46cafc6b1684316de6cb16dbac940e38cd81e1286e294c2c38864cb171887cf"
+      "src/benchmarks/reconcile_ismb2027.py": "8a8131bd5bdd118bf2360cadede860a9ec0f6d1a9c364a5350b449453f1188c1",
+      "src/benchmarks/render_ismb_figures_tables.py": "2e22fbe59d7f52b9b2716d1dc79a1012f0efa22494c07dd2446f8d876525f8b6"
     },
     "config": {
       "experiment": "E3_wetlab_seqc2_paired_21",
@@ -42,7 +42,7 @@
       "normal_control_policy": "disjoint_rep3_strict_TP_eq_0",
       "hc_bed_boundary_reclamp": true
     },
-    "config_digest": "26c7126fa2210b9b4abf5c5c8f7003247f161412c143e17c6b1a566d7cd9bf6c",
+    "config_digest": "b4bb658d19a0aee17a2108acae7487332ae7335b8ce4e1b2b826adfa3fe0e466",
     "inputs": {
       "seqc2_source_manifest": {
         "path": "manifests/seqc2_source_manifest.tsv",
@@ -61,7 +61,7 @@
     },
     "upstream_run_ids": []
   },
-  "elapsed_seconds": 52.4,
+  "elapsed_seconds": 57.91,
   "n_runs": 21,
   "n_tumor_runs": 16,
   "n_negative_control_runs": 5,
@@ -254,7 +254,8 @@
       "alt1_ref2": 0,
       "ref1_alt2": 0,
       "other_dinuc": 0,
-      "discordant_mates": 0
+      "discordant_mates": 0,
+      "internal_indel_fragments": 0
     },
     {
       "region": "Primary_chr22",
@@ -266,7 +267,8 @@
       "alt1_ref2": 0,
       "ref1_alt2": 0,
       "other_dinuc": 0,
-      "discordant_mates": 0
+      "discordant_mates": 0,
+      "internal_indel_fragments": 0
     },
     {
       "region": "Primary_chr22",
@@ -278,7 +280,8 @@
       "alt1_ref2": 0,
       "ref1_alt2": 0,
       "other_dinuc": 0,
-      "discordant_mates": 0
+      "discordant_mates": 0,
+      "internal_indel_fragments": 0
     },
     {
       "region": "Extended_chr22",
@@ -290,7 +293,8 @@
       "alt1_ref2": 0,
       "ref1_alt2": 0,
       "other_dinuc": 0,
-      "discordant_mates": 0
+      "discordant_mates": 0,
+      "internal_indel_fragments": 0
     },
     {
       "region": "Extended_chr22",
@@ -302,7 +306,8 @@
       "alt1_ref2": 0,
       "ref1_alt2": 0,
       "other_dinuc": 0,
-      "discordant_mates": 0
+      "discordant_mates": 0,
+      "internal_indel_fragments": 0
     }
   ],
   "event_ledger_unique_key_audit": {

@@ -247,11 +247,12 @@ def _inspect_physical_cis_phasing(fa: pysam.FastaFile) -> list[dict[str, Any]]:
     for region, bam_p, chrom, pos1, ref_s, alt_s in checks:
         p0 = pos1 - 1
         frag_obs: dict[str, set[str]] = {}
+        internal_indel_frags: set[str] = set()
         with pysam.AlignmentFile(str(bam_p), "rb") as bf:
             for rec in bf.fetch(chrom, p0, p0 + 2):
                 if rec.is_unmapped or rec.is_secondary or rec.is_qcfail or rec.is_duplicate or rec.is_supplementary:
                     continue
-                if rec.mapping_quality < 20 or rec.reference_start is None or rec.reference_end is None:
+                if rec.mapping_quality < 20 or rec.mapping_quality == 255 or rec.reference_start is None or rec.reference_end is None:
                     continue
                 if rec.reference_start > p0 or rec.reference_end < p0 + 2:
                     continue
@@ -263,6 +264,10 @@ def _inspect_physical_cis_phasing(fa: pysam.FastaFile) -> list[dict[str, Any]]:
                 if p0 not in mp or (p0 + 1) not in mp or mp[p0] is None or mp[p0 + 1] is None:
                     continue
                 q0, q1 = mp[p0], mp[p0 + 1]
+                if q1 != q0 + 1:
+                    # Exclude reads with an internal insertion between pos1 and pos1+1 from intact cis-MNV counts
+                    internal_indel_frags.add(rec.query_name)
+                    continue
                 if qqual[q0] < 20 or qqual[q1] < 20:
                     continue
                 di = (qseq[q0] + qseq[q1]).upper()
@@ -295,6 +300,7 @@ def _inspect_physical_cis_phasing(fa: pysam.FastaFile) -> list[dict[str, Any]]:
                 "ref1_alt2": ref1_alt2,
                 "other_dinuc": other,
                 "discordant_mates": discordant,
+                "internal_indel_fragments": len(internal_indel_frags),
             }
         )
     return rows

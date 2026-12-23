@@ -1,12 +1,12 @@
-# somatic-audit: Mechanistic Multi-Layer Evidence Auditor for Somatic Cancer Sequencing
+# somatic-audit: Multi-Layer Evidence Auditor for Somatic Cancer Sequencing
 
 [![CI](https://github.com/liyu-1028/somatic-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/liyu-1028/somatic-audit/actions/workflows/ci.yml)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25489132.svg)](https://doi.org/10.5281/zenodo.25489132)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Standalone, deterministic **mechanistic multi-layer evidence auditor** (`src/auditor`, version `2.2.1-ismb2027`) and reproducible three-benchmark evaluation suite (**E1–E3**) accompanying our **ISMB/ECCB 2027 (Genome Sequence Analysis)** submission:
+Standalone, deterministic **multi-layer evidence auditor** (`src/auditor`, version `2.2.2-ismb2027`) and reproducible three-benchmark evaluation suite (**E1–E3**) accompanying our **ISMB/ECCB 2027 (Genome Sequence Analysis)** submission:
 
-> *Mechanistic multi-layer evidence auditing disentangles physical support, alignment ambiguity, and algorithmic failure in somatic cancer sequencing*
+> *Multi-layer evidence auditing separates physical support, alignment ambiguity, and calling thresholds in somatic cancer sequencing*
 
 ---
 
@@ -14,8 +14,8 @@ Standalone, deterministic **mechanistic multi-layer evidence auditor** (`src/aud
 
 1. **Dual-Mode Layered Evidence Auditing (`Real-Data Mode` & `Simulation-QC Mode`)**
    - **Layer 3a (Pre-alignment FASTQ fragments):** C++17-accelerated (`src/auditor/_fast_probe.cpp`, transparent bit-exact pure-Python fallback) competitive allele probing guarded by a zero-false-negative 3-block Pigeonhole reference-homology screen (`BED ± 150 bp` ∪ `[p − 1000, p + 1000]`), paired-end `QNAME` deduplication, discordant-mate isolation, and explicit non-zero rejection (`None`, never imputed as `0`).
-   - **Layer 3b (Post-alignment high-confidence BAM fragments):** Primary, non-duplicate, non-QCFAIL, non-supplementary (`0xF04` excluded) fragment support at `MAPQ >= 20`, `BQ >= 20`, effective `MAPQ = 0` fraction `ρ₀ = max(N_MQ0^all / N^all, N_MQ0^alt / N^alt)`, and independent spanning-fragment *cis* phasing (including automatic parent-MNV span inspection for split-SNV truth targets).
-   - **Layer 4 (Pre-threshold vs. filtered VCF auditing):** Mandatory named `--tumor-sample` / `--normal-sample` column binding (preventing alphabetical column-order swaps in multi-sample VCFs such as `GATK Mutect2`), mutually exclusive 5-state `AF × QUAL` decomposition, explicit final-VCF-only handling (`absent_from_final_vcf_internal_stage_unobserved` for callers such as `lofreq_somatic` without raw pre-threshold dumps), and strict `TP ≡ 0` accounting on `0%` negative controls.
+   - **Layer 3b (Post-alignment high-confidence BAM fragments):** Primary, non-duplicate, non-QCFAIL, non-supplementary (`0xF04` excluded) fragment support at `20 <= MAPQ < 255` (excluding SAM unavailable `MAPQ = 255`) and defined `BQ >= 20` (excluding missing `QUAL = *`), HC-read-set mate concordance, effective `MAPQ = 0` fraction `ρ₀ = max(N_MQ0^all / N^all, N_MQ0^alt / N^alt)`, and independent contiguous spanning-fragment *cis* phasing (including automatic parent-MNV span inspection for split-SNV truth targets).
+   - **Layer 4 (Pre-threshold vs. filtered VCF auditing):** Mandatory named `--tumor-sample` binding on multi-sample VCFs (inferring `--normal-sample` on two-sample VCFs unless explicitly supplied, with both names explicitly passed in E3) to prevent alphabetical column-order swaps in multi-sample VCFs such as `GATK Mutect2`; strict `FILTER = PASS` enforcement under `require_pass=True` (rejecting `FILTER = .` per VCFv4.3 §1.6.1); mutually exclusive 5-state `AF × QUAL` decomposition; explicit final-VCF-only handling (`absent_from_final_vcf_internal_stage_unobserved` for callers such as `lofreq_somatic`); and strict `TP ≡ 0` accounting on `0%` negative controls.
    - **Layer 5 (Multi-tier representation scoring):** Simultaneous exact normalised record matching and atomised constituent-SNV scoring computed from identical scoring objects (with strict high-confidence BED boundary clamping), resolving bidirectional MNV representation asymmetry without conflating physical phasing.
    - **Mutually exclusive primary attribution & cryptographic provenance:** Deterministic strict-priority attribution (`exact call ≻ equivalent passing parent/constituent call ≻ L2 injection failure ≻ explicit caller filter/threshold cutoff ≻ alignment/quality loss ≻ low support ≻ non-emission`) conserving `Σ |{e : ℓ_pri(e) = ℓ}| = |E|`, with co-occurring secondary observations logged separately and live SHA-256 source/config/input provenance verification.
 
@@ -109,16 +109,16 @@ samtools index <local_bam_name>
 samtools view -b -F 0x400 -L IM5_compact_grch38.bed <downloaded_wes.bam> -o <local_wes_bam>
 samtools index <local_wes_bam>
 # 3. Intersect SEQC2 High-Confidence_Regions_v1.2.bed to produce the three callable HC BEDs
-printf "chr22\t20005000\t22000000\n" | bedtools intersect -a - -b High-Confidence_Regions_v1.2.bed | bedtools sort | bedtools merge > chr22_20p005_22_hc.bed   # 1,501,650 bp (1.502 Mb)
-printf "chr22\t22000000\t24000000\n" | bedtools intersect -a - -b High-Confidence_Regions_v1.2.bed | bedtools sort | bedtools merge > chr22_22_24_hc.bed      # 1,889,762 bp (1.890 Mb)
-bedtools intersect -a IM5_compact_grch38.bed -b High-Confidence_Regions_v1.2.bed | bedtools sort | bedtools merge > im5_hc.bed                                # 1,033,300 bp (1.033 Mb)
+printf "chr22\t20005000\t22000000\n" | bedtools intersect -a - -b High-Confidence_Regions_v1.2.bed | bedtools sort | bedtools merge > chr22_20p005_22_hc.bed   # 1,501,651 bp (1.502 Mb)
+printf "chr22\t22000000\t24000000\n" | bedtools intersect -a - -b High-Confidence_Regions_v1.2.bed | bedtools sort | bedtools merge > chr22_22_24_hc.bed      # 1,889,765 bp (1.890 Mb)
+bedtools intersect -a IM5_compact_grch38.bed -b High-Confidence_Regions_v1.2.bed | bedtools sort | bedtools merge > im5_hc.bed                                # 1,033,301 bp (1.033 Mb)
 ```
 
 ---
 
 ## Data Availability & Citation
 
-- **Archival software release (Zenodo Concept DOI, resolves to latest version):** `https://doi.org/10.5281/zenodo.25489132` (current release tag `v2.2.1-ismb2027`; prior snapshots preserved at `v2.1.0-ismb2027` [`https://doi.org/10.5281/zenodo.25552455`] and `v2.0.1-ismb2027-rev1` [`https://doi.org/10.5281/zenodo.25489133`]).
+- **Archival software release (Zenodo Concept DOI, resolves to latest version):** `https://doi.org/10.5281/zenodo.25489132` (current release tag `v2.2.2-ismb2027`; prior snapshots preserved at `v2.2.1-ismb2027` [`https://doi.org/10.5281/zenodo.25555726`], `v2.1.0-ismb2027` [`https://doi.org/10.5281/zenodo.25552455`], and `v2.0.1-ismb2027-rev1` [`https://doi.org/10.5281/zenodo.25489133`]).
 - **V3 MSK-IMPACT synthetic pan-cancer benchmark dataset:** Science Data Bank (`https://doi.org/10.57760/sciencedb.0131a`).
 - **Wet-lab somatic validation dataset:** SEQC2 HCC1395/HCC1395BL reference cohorts (Fang *et al.*, *Nature Biotechnology* 2021; NCBI BioProject `PRJNA489865`, SRA `SRP162370`; exact FTP URLs and MD5s in `manifests/seqc2_source_manifest.tsv`).
 - **License:** MIT (`LICENSE`). Citation metadata is provided in `CITATION.cff`.

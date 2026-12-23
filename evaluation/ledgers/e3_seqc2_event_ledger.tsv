@@ -1861,7 +1861,7 @@ Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	gatk_mutect2	HC_062	chr22:
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	gatk_mutect2	HC_063	chr22:23079359 C>G	1	1	5	0	called_exact_tp		not_applicable
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	gatk_mutect2	HC_064	chr22:23091709 G>T	1	1	74	0	called_exact_tp		not_applicable
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	gatk_mutect2	HC_065	chr22:23164333 C>T	1	1	13	0	called_exact_tp		not_applicable
-Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	gatk_mutect2	HC_066	chr22:23171862 A>C	1	1	40	0	called_exact_tp		not_applicable
+Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	gatk_mutect2	HC_066	chr22:23171862 A>C	1	1	41	0	called_exact_tp		not_applicable
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	gatk_mutect2	HC_067	chr22:23178829 C>G	1	1	45	0	called_exact_tp		not_applicable
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	gatk_mutect2	HC_068	chr22:23237703 G>A	1	1	14	0	called_exact_tp		not_applicable
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	gatk_mutect2	HC_069	chr22:23274642 G>A	1	1	13	0	called_exact_tp		not_applicable
@@ -1952,7 +1952,7 @@ Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	lofreq_somatic	HC_062	chr2
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	lofreq_somatic	HC_063	chr22:23079359 C>G	1	1	5	0	called_exact_tp		not_applicable
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	lofreq_somatic	HC_064	chr22:23091709 G>T	1	1	74	0	called_exact_tp		not_applicable
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	lofreq_somatic	HC_065	chr22:23164333 C>T	1	1	13	0	called_exact_tp		not_applicable
-Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	lofreq_somatic	HC_066	chr22:23171862 A>C	0	0	40	0	absent_from_final_vcf_internal_stage_unobserved		not_applicable
+Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	lofreq_somatic	HC_066	chr22:23171862 A>C	0	0	41	0	absent_from_final_vcf_internal_stage_unobserved		not_applicable
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	lofreq_somatic	HC_067	chr22:23178829 C>G	1	1	45	0	called_exact_tp		not_applicable
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	lofreq_somatic	HC_068	chr22:23237703 G>A	1	1	14	0	called_exact_tp		not_applicable
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	lofreq_somatic	HC_069	chr22:23274642 G>A	1	1	13	0	called_exact_tp		not_applicable
@@ -2043,7 +2043,7 @@ Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	vardict_paired_strong	HC_0
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	vardict_paired_strong	HC_063	chr22:23079359 C>G	1	1	5	0	called_exact_tp		not_applicable
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	vardict_paired_strong	HC_064	chr22:23091709 G>T	1	1	74	0	called_exact_tp		not_applicable
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	vardict_paired_strong	HC_065	chr22:23164333 C>T	1	1	13	0	called_exact_tp		not_applicable
-Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	vardict_paired_strong	HC_066	chr22:23171862 A>C	1	1	40	0	called_exact_tp		not_applicable
+Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	vardict_paired_strong	HC_066	chr22:23171862 A>C	1	1	41	0	called_exact_tp		not_applicable
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	vardict_paired_strong	HC_067	chr22:23178829 C>G	1	1	45	0	called_exact_tp		not_applicable
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	vardict_paired_strong	HC_068	chr22:23237703 G>A	1	1	14	0	called_exact_tp		not_applicable
 Extended_SPP_80X_100pct_vs_rep3	Extended_chr22	80	100	vardict_paired_strong	HC_069	chr22:23274642 G>A	1	1	13	0	called_exact_tp		not_applicable

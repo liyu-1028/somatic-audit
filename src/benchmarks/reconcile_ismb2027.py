@@ -39,6 +39,102 @@ def _has_nan(obj: Any) -> bool:
     return False
 
 
+REQUIRED_E2_EVENT_KEYS = frozenset({
+    "event_id",
+    "chrom",
+    "pos",
+    "ref",
+    "alt",
+    "fastq_status",
+    "bam_ao_highconf_fragments",
+    "lf_emitted",
+    "lf_op_a_exact",
+    "fb_emitted",
+    "fb_qual_a_exact",
+})
+
+
+def _is_valid_vcf_gz(vp: Path) -> bool:
+    """Confirm gzipped VCF has both ##fileformat=VCF and #CHROM column header (allows 0-variant negative controls)."""
+    if not (vp.is_file() and vp.stat().st_size > 20):
+        return False
+    try:
+        with gzip.open(vp, "rt", encoding="utf-8") as gfh:
+            first_ln = gfh.readline()
+            if not first_ln.startswith("##fileformat=VCF"):
+                return False
+            for ln in gfh:
+                if ln.startswith("#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO"):
+                    return True
+                if not ln.startswith("#"):
+                    return False
+    except Exception:
+        return False
+    return False
+
+
+def _is_valid_e2_checkpoint(cp: Path, sid: str, tid: str, ct: str, exp_seed: int, exp_n: int) -> bool:
+    """Confirm checkpoint JSON has matching metadata and structurally complete event bodies."""
+    if not (cp.is_file() and cp.stat().st_size > 20):
+        return False
+    try:
+        cobj = json.loads(cp.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    if (
+        cobj.get("status") != "complete"
+        or cobj.get("sample_id") != sid
+        or cobj.get("template_id") != tid
+        or cobj.get("cell_tag") != ct
+        or int(cobj.get("seed", -1)) != exp_seed
+    ):
+        return False
+    evs = cobj.get("events")
+    if not isinstance(evs, list) or len(evs) != exp_n:
+        return False
+    for ev in evs:
+        if not isinstance(ev, dict) or not REQUIRED_E2_EVENT_KEYS.issubset(ev.keys()):
+            return False
+        if not ev.get("event_id") or not ev.get("chrom") or not ev.get("ref") or not ev.get("alt"):
+            return False
+        if not isinstance(ev.get("pos"), int) or ev["pos"] <= 0:
+            return False
+    return True
+
+
+def validate_e2_local_cache(
+    manifest_path: Path,
+    ckpt_dir: Path,
+    vcf_arch: Path,
+) -> tuple[int, int, int, int]:
+    """Validate all 540 StressGrid checkpoints and 1,080 pre-threshold gzipped VCFs."""
+    expected: list[tuple[str, str, str, int, int]] = []
+    with manifest_path.open("r", encoding="utf-8") as fh:
+        for r in csv.DictReader(fh, delimiter="\t"):
+            if r.get("cohort") != "StressGrid":
+                continue
+            pur_i = int(round(float(r["purity"]) * 100))
+            dep_i = int(float(r["target_depth"]))
+            expected.append((
+                r["sequencing_sample_id"],
+                r["template_id"],
+                f"p{pur_i:02d}_d{dep_i:03d}",
+                int(r["seed"]),
+                int(r["n_truth_variants"]),
+            ))
+    valid_ckpts = 0
+    valid_lf = 0
+    valid_fb = 0
+    for sid, tid, ct, exp_seed, exp_n in expected:
+        if _is_valid_e2_checkpoint(ckpt_dir / f"{sid}.json", sid, tid, ct, exp_seed, exp_n):
+            valid_ckpts += 1
+        if _is_valid_vcf_gz(vcf_arch / ct / f"{sid}.lofreq.raw.vcf.gz"):
+            valid_lf += 1
+        if _is_valid_vcf_gz(vcf_arch / ct / f"{sid}.freebayes.raw.vcf.gz"):
+            valid_fb += 1
+    return len(expected), valid_ckpts, valid_lf, valid_fb
+
+
 def _count_tsv_rows(path: Path) -> int:
     with path.open("r", encoding="utf-8") as fh:
         return sum(1 for _ in csv.DictReader(fh, delimiter="\t"))
@@ -160,48 +256,16 @@ def main(argv: list[str] | None = None) -> int:
     ))
 
     if ns.full_local:
-        # Validate exact expected 540 sample IDs & cell tags from manifest, valid non-empty JSON checkpoints,
-        # and valid gzip VCF headers (rejects 0-byte placeholders and fixture filenames).
-        expected_pairs: list[tuple[str, str, int]] = []
-        with (ROOT / "manifests/v3_sequencing_sample_manifest_1248.tsv").open("r", encoding="utf-8") as fh:
-            for r in csv.DictReader(fh, delimiter="\t"):
-                if r.get("cohort") != "StressGrid":
-                    continue
-                pur_i = int(round(float(r["purity"]) * 100))
-                dep_i = int(float(r["target_depth"]))
-                expected_pairs.append((r["sequencing_sample_id"], f"p{pur_i:02d}_d{dep_i:03d}", int(r["n_truth_variants"])))
-        valid_ckpts = 0
-        valid_lf = 0
-        valid_fb = 0
-        for sid, ct, exp_n in expected_pairs:
-            cp = E2_CKPT_DIR / f"{sid}.json"
-            if cp.is_file() and cp.stat().st_size > 20:
-                try:
-                    cobj = json.loads(cp.read_text(encoding="utf-8"))
-                    if (
-                        cobj.get("status") == "complete"
-                        and cobj.get("sample_id") == sid
-                        and cobj.get("cell_tag") == ct
-                        and len(cobj.get("events", [])) == exp_n
-                    ):
-                        valid_ckpts += 1
-                except Exception:
-                    pass
-            for kind, vp in (("lf", VCF_ARCH / ct / f"{sid}.lofreq.raw.vcf.gz"), ("fb", VCF_ARCH / ct / f"{sid}.freebayes.raw.vcf.gz")):
-                if vp.is_file() and vp.stat().st_size > 20:
-                    try:
-                        with gzip.open(vp, "rt", encoding="utf-8") as gfh:
-                            first_ln = gfh.readline()
-                        if first_ln.startswith("##fileformat=VCF"):
-                            if kind == "lf":
-                                valid_lf += 1
-                            else:
-                                valid_fb += 1
-                    except Exception:
-                        pass
+        # Validate exact expected 540 sample IDs, templates, seeds, non-empty event bodies,
+        # and complete gzipped VCF headers (including #CHROM column header).
+        n_exp, valid_ckpts, valid_lf, valid_fb = validate_e2_local_cache(
+            ROOT / "manifests/v3_sequencing_sample_manifest_1248.tsv",
+            E2_CKPT_DIR,
+            VCF_ARCH,
+        )
         checks.append((
             "E2_full_local_540_1080",
-            len(expected_pairs) == 540 and valid_ckpts == 540 and valid_lf == 540 and valid_fb == 540,
+            n_exp == 540 and valid_ckpts == 540 and valid_lf == 540 and valid_fb == 540,
             f"valid_ckpts={valid_ckpts}/540 valid_lf={valid_lf}/540 valid_fb={valid_fb}/540",
         ))
 

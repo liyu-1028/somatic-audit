@@ -257,8 +257,10 @@ def load_vcf_calls(
 
             flt_keys = list(rec.filter.keys())
             if len(flt_keys) == 0:
+                # Per VCFv4.3 Section 1.6.1, FILTER='.' means filters have NOT been applied
+                # (UNFILTERED) and must not satisfy profiles with require_pass=True.
                 filter_state = "UNFILTERED"
-                passed = True
+                passed = False
             elif flt_keys == ["PASS"] or ("PASS" in flt_keys and len(flt_keys) == 1):
                 filter_state = "PASS"
                 passed = True

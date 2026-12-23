@@ -130,7 +130,7 @@ def _read_supports_indel_with_bq(
                 ins_bases = qseq[qcur : qcur + ln].upper()
                 cand_hap = wref[: rcur - win_s] + ins_bases + wref[rcur - win_s :]
                 if cand_hap == target_hap:
-                    min_bq = min(qqual[qcur : qcur + ln]) if qqual is not None and ln > 0 else 30
+                    min_bq = min(qqual[qcur : qcur + ln]) if qqual is not None and ln > 0 else -1
                     return True, int(min_bq)
             qcur += ln
         elif op == 2:
@@ -143,9 +143,9 @@ def _read_supports_indel_with_bq(
                             flank_q.append(int(qqual[qcur - 1]))
                         if qcur < len(qqual):
                             flank_q.append(int(qqual[qcur]))
-                        min_bq = min(flank_q) if flank_q else 30
+                        min_bq = min(flank_q) if flank_q else -1
                     else:
-                        min_bq = 30
+                        min_bq = -1
                     return True, int(min_bq)
             rcur += ln
         elif op == 3:
@@ -167,7 +167,7 @@ def _read_supports_indel_with_bq(
                 min_bq = (
                     int(min(qqual[q_start:q_end]))
                     if (qqual is not None and q_end > q_start)
-                    else 30
+                    else -1
                 )
                 return True, min_bq
     return False, 0
@@ -189,11 +189,14 @@ def inspect_bam_locus(
     Rules:
       1. Excludes unmapped, secondary, supplementary, and PCR/optical duplicate alignments (0xF04).
       2. Requires full alignment span across the target allele / indel repeat-equivalence interval.
-      3. High-confidence read support (`bam_ao_highconf_reads`) requires MAPQ >= min_highconf_mapq
-         and variant base quality >= min_highconf_baseq.
-      4. Overlapping paired-end mates sharing the same QNAME count once in `*_fragments`; discordant
-         R1/R2 mates (one ALT, one non-ALT) are isolated in `bam_discordant_pair_fragments` and
-         excluded from clean `bam_ao_fragments` / `bam_ao_highconf_fragments`.
+      3. High-confidence read support (`bam_ao_highconf_reads`) requires
+         min_highconf_mapq <= MAPQ < 255 (excluding SAM unavailable MAPQ=255) and defined
+         variant base quality >= min_highconf_baseq (excluding missing QUAL=*).
+      4. Overlapping paired-end mates sharing the same QNAME count once in `*_fragments`;
+         discordant R1/R2 mates across all spanning reads are isolated in
+         `bam_discordant_pair_fragments` and excluded from `bam_ao_fragments`, while
+         `bam_ao_highconf_fragments` evaluates mate concordance strictly within the
+         high-confidence spanning read subset.
     """
     p0 = pos1 - 1
     ref_u, alt_u = ref.upper(), alt.upper()
@@ -265,15 +268,15 @@ def inspect_bam_locus(
                     if qseq[qp].upper() != ab:
                         ok_alt = False
                 supports = ok_alt
-                min_bq = min(bqs) if (bqs and ok_any) else (30 if qqual is None and ok_any else 0)
+                min_bq = min(bqs) if (bqs and ok_any) else -1
         else:
             assert eq_info is not None
             supports, min_bq = _read_supports_indel_with_bq(rec, fa, p0, ref_u, alt_u, eq_info, chrom)
             if not supports:
-                # Estimate spanning reference base quality at anchor for dp_hc_reads
-                min_bq = 30 if qqual is None else int(min(qqual[max(0, min(len(qqual) - 1, p0 - rec.reference_start)) : max(1, min(len(qqual), p0 - rec.reference_start + 2))]))
+                # Estimate spanning reference base quality at anchor for dp_hc_reads (missing QUAL=* -> -1)
+                min_bq = -1 if qqual is None else int(min(qqual[max(0, min(len(qqual) - 1, p0 - rec.reference_start)) : max(1, min(len(qqual), p0 - rec.reference_start + 2))]))
 
-        is_hc_span = (mq >= min_highconf_mapq) and (min_bq >= min_highconf_baseq)
+        is_hc_span = (min_highconf_mapq <= mq < 255) and (min_bq >= min_highconf_baseq)
         is_hc_alt = supports and is_hc_span
 
         if is_hc_span:
@@ -306,9 +309,11 @@ def inspect_bam_locus(
     for obs_list in frag_obs.values():
         if len(obs_list) > 1:
             overlapping_pair_frags += 1
-        any_hc_span = any(x[1] for x in obs_list)
-        if any_hc_span:
+        hc_obs = [x for x in obs_list if x[1]]
+        if hc_obs:
             dp_hc_frags += 1
+            if all(x[0] for x in hc_obs):
+                ao_hc_frags += 1
         all_sup = all(x[0] for x in obs_list)
         any_sup = any(x[0] for x in obs_list)
         if any_sup and not all_sup:
@@ -316,8 +321,6 @@ def inspect_bam_locus(
             continue
         if all_sup:
             ao_frags += 1
-            if any(x[2] for x in obs_list):
-                ao_hc_frags += 1
 
     mq0_all_frac = (mq0_all_reads / dp_reads) if dp_reads > 0 else 0.0
     mq0_alt_frac = (mq0_alt_reads / ao_reads) if ao_reads > 0 else None

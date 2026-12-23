@@ -443,6 +443,7 @@ def run_synthetic_counterexample_tests(tmp: Path, *, require_cpp: bool = False) 
     assert m_tn[k_main]["af"] == 0.20 and m_tn[k_main]["ao"] == 20 and m_tn[k_main]["qual"] == 18.5
     assert m_tn[k_main]["filter_state"] == "PASS"
     assert m_tn[("chrToy", clean_pos1 + 5, "T", "C")]["filter_state"] == "UNFILTERED"
+    assert ("chrToy", clean_pos1 + 5, "T", "C") not in ce_tn, "FILTER=. must not satisfy require_pass=True"
     assert m_tn[("chrToy", clean_pos1 + 9, "G", "A")]["filter_state"] == "FILTERED"
     out["test_4_vcf_sample_swap_and_filters"] = {"passed": True, "multiallelic_entry": m_tn[k_main]}
 
@@ -696,6 +697,55 @@ def run_synthetic_counterexample_tests(tmp: Path, *, require_cpp: bool = False) 
     assert flank_tp_attr["primary_label"] == "called_exact_tp", flank_tp_attr
     assert "fastq_exact_probe_flank_mismatch" in flank_tp_attr["secondary_observations"], flank_tp_attr
 
+    # 8g. SAMv1 MAPQ=255 unavailable, missing QUAL=* (query_qualities=None), and HC-only mate concordance
+    edge_bam_p = tmp / "bam_edge_hc.bam"
+    edge_unsorted = tmp / "bam_edge_hc_unsorted.bam"
+    with pysam.AlignmentFile(str(edge_unsorted), "wb", header=hdr) as out_b:
+        # Read with missing base qualities (QUAL=*) -> must NOT count as HC
+        a1 = pysam.AlignedSegment(hdr)
+        a1.query_name = "missing_bq_frag"
+        a1.query_sequence = mut_seq_s
+        a1.flag = 0
+        a1.reference_id = 0
+        a1.reference_start = mut_win_start0
+        a1.mapping_quality = 60
+        a1.cigar = ((0, 30),)
+        a1.query_qualities = None
+        out_b.write(a1)
+        # Read with SAM unavailable MAPQ=255 -> must NOT count as HC
+        a2 = pysam.AlignedSegment(hdr)
+        a2.query_name = "mq255_frag"
+        a2.query_sequence = mut_seq_s
+        a2.flag = 0
+        a2.reference_id = 0
+        a2.reference_start = mut_win_start0
+        a2.mapping_quality = 255
+        a2.cigar = ((0, 30),)
+        a2.query_qualities = pysam.qualitystring_to_array("I" * 30)
+        out_b.write(a2)
+        # Overlapping pair: R1 is HC ALT (BQ=40), R2 is low-BQ REF (BQ=3) -> HC-only concordance counts 1 HC ALT fragment
+        for mate_flag, s_use, q_str in (
+            (99, mut_seq_s, "I" * 30),
+            (147, wt_seq_s, "I" * 10 + "$" + "I" * 19),
+        ):
+            a3 = pysam.AlignedSegment(hdr)
+            a3.query_name = "low_bq_disc_frag"
+            a3.query_sequence = s_use
+            a3.flag = mate_flag
+            a3.reference_id = 0
+            a3.reference_start = mut_win_start0
+            a3.mapping_quality = 60
+            a3.cigar = ((0, 30),)
+            a3.query_qualities = pysam.qualitystring_to_array(q_str)
+            out_b.write(a3)
+    pysam.sort("-o", str(edge_bam_p), str(edge_unsorted))
+    pysam.index(str(edge_bam_p))
+    with pysam.AlignmentFile(str(edge_bam_p), "rb") as bf:
+        b_edge = inspect_bam_locus(bf, fa, "chrToy", clean_pos1, "C", "A", min_highconf_mapq=20, min_highconf_baseq=20)
+    assert b_edge["bam_ao_highconf_reads"] == 1, b_edge
+    assert b_edge["bam_ao_highconf_fragments"] == 1, b_edge
+    assert b_edge["bam_discordant_pair_fragments"] == 1, b_edge
+
     out["test_6_regression_alignment_phasing_and_priority"] = {
         "passed": True,
         "qcfail_hc_fragments": b_qc["bam_ao_highconf_fragments"],
@@ -706,6 +756,7 @@ def run_synthetic_counterexample_tests(tmp: Path, *, require_cpp: bool = False) 
         "final_only_label": fo_attr["primary_label"],
         "exact_tp_with_flank_mm_primary": flank_tp_attr["primary_label"],
         "exact_tp_with_flank_mm_secondary": flank_tp_attr["secondary_observations"],
+        "sam_edge_hc_fragments": b_edge["bam_ao_highconf_fragments"],
     }
 
     fa.close()

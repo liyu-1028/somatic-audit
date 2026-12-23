@@ -733,11 +733,13 @@ def main(argv: list[str] | None = None) -> int:
     sg_df = man_df[man_df["cohort"] == "StressGrid"].copy()
     assert len(sg_df) == 540, f"Expected 540 StressGrid rows in manifest, got {len(sg_df)}"
 
-    has_full_cache = (
-        len(list(CKPT_DIR.glob("Grid_*.json"))) == 540
-        and len(list(VCF_ARCHIVE.glob("*/*.lofreq.raw.vcf.gz"))) == 540
-        and len(list(VCF_ARCHIVE.glob("*/*.freebayes.raw.vcf.gz"))) == 540
+    from src.benchmarks.reconcile_ismb2027 import validate_e2_local_cache
+    n_exp, v_ck, v_lf, v_fb = validate_e2_local_cache(
+        ROOT / "manifests/v3_sequencing_sample_manifest_1248.tsv",
+        CKPT_DIR,
+        VCF_ARCHIVE,
     )
+    has_full_cache = (n_exp == 540 and v_ck == 540 and v_lf == 540 and v_fb == 540)
     if ns.from_archived:
         if not has_full_cache:
             raise FileNotFoundError(
@@ -811,12 +813,14 @@ def main(argv: list[str] | None = None) -> int:
             "fq_support_pct_all": round(100.0 * n_fq_sup / 740.0, 2),
             "bam_hc_support_pct_all": round(100.0 * n_bam_sup / 740.0, 2),
             "lf_op_a_tp": lf_a_tp,
+            "lf_op_a_s1d1": lf_a_s1d1,
             "lf_op_a_pct": round(100.0 * lf_a_tp / 740.0, 2),
             "lf_op_a_cond_fq_pct": round(100.0 * lf_a_s1d1 / max(1, n_fq_sup), 2),
             "lf_op_b_tp": lf_b_tp,
             "lf_op_b_pct": round(100.0 * lf_b_tp / 740.0, 2),
             "lofreq_5state_op_a": afq_opa["counts"],
             "fb_qual_a_tp": fb_qa_tp,
+            "fb_qual_a_s1d1": fb_qa_s1d1,
             "fb_qual_a_pct": round(100.0 * fb_qa_tp / 740.0, 2),
             "fb_qual_a_cond_fq_pct": round(100.0 * fb_qa_s1d1 / max(1, n_fq_sup), 2),
             "fb_qual_20_tp": fb_q20_tp,

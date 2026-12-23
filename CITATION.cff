@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use somatic-audit or the accompanying somatic NGS benchmark ledgers, please cite it as below."
-title: "somatic-audit: Mechanistic multi-layer evidence auditing for somatic cancer sequencing"
+title: "somatic-audit: Multi-layer evidence auditing for somatic cancer sequencing"
 authors:
   - family-names: Li
     given-names: Yanlong
@@ -30,7 +30,7 @@ authors:
     given-names: Fulong
     orcid: "https://orcid.org/0000-0003-0557-5084"
     affiliation: "School of Intelligent Information and Advanced Manufacturing, Anhui Normal University, Wuhu, 241002, China"
-version: "2.2.1-ismb2027"
+version: "2.2.2-ismb2027"
 date-released: "2026-12-23"
 doi: "10.5281/zenodo.25489132"
 license: MIT
