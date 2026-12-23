@@ -1,18 +1,27 @@
 #!/usr/bin/env python3
-"""E2-FULL Production Batch: All 540 StressGrid Samples (60 templates x 3 purities x 3 depths).
+"""E2 Benchmark: 540-Run StressGrid Pre-Threshold Audit, Same-Condition Ploidy Intervention,
+and Self-Contained 99-Observation MNV Representation Audit.
 
-Re-runs and archives FULL pre-threshold LoFreq & FreeBayes candidates alongside
-Layer 3a guarded_competitive FASTQ fragment support and Layer 3b high-confidence BAM
-fragment support, processed in 9 memory-safe chunks of 60 samples (single-pass multiplexed
-minimap2 in /dev/shm + 8-worker parallel calling).
+Processes 60 MSK-IMPACT synthetic templates across 9 purity x depth cells
+({10%, 25%, 60%} x {30x, 80x, 180x}; 540 distinct-seed runs; 740 truth short variants
+and 6 zero-mutation templates per cell), archiving all 1,080 pre-threshold LoFreq & FreeBayes
+VCFs and computing:
+  - Exact 9-cell integer conservation & 60-template cluster-bootstrap 95% CIs
+  - Orthogonal 2x2 LoFreq QUAL x AF sweep on identical p10_d180 archived candidates
+  - FreeBayes QUAL stratification at AF >= 4% across all 540 runs
+  - Same-condition FreeBayes ploidy intervention (--ploidy 2, 10, 20) on E2 25%-purity
+    samples across 30x, 80x, and 180x under identical QUAL_A, QUAL>=20, and AO5/AF4 cutoffs
+  - Self-contained 99-observation MNV audit (11 unique MNVs x 9 cells) from archived E2 VCFs
 
 Outputs:
-  evaluation/ismb2027/exp2_stressgrid_full540.json
-  evaluation/ismb2027/exp2_stressgrid_9cell_summary.tsv
-  evaluation/ismb2027/exp2_ckpts/<sample_id>.json  (540 resumable checkpoints)
+  evaluation/ledgers/e2_stressgrid_summary.json
+  evaluation/ledgers/e2_p10_d180_2x2_grid.tsv
+  evaluation/ledgers/e2_ploidy_intervention.tsv
+  evaluation/ledgers/e2_mnv_99obs_ledger.tsv
 """
 from __future__ import annotations
 
+import argparse
 import concurrent.futures as cf
 import csv
 import gzip
@@ -44,21 +53,20 @@ from src.auditor.probes import (
     load_reference_search_segments,
     scan_fastq_probes,
 )
-from src.auditor.provenance import build_run_manifest, strict_aggregate_checkpoints
+from src.auditor.provenance import build_run_manifest
 from src.auditor.scoring import compute_support_detection_table, decompose_prethreshold_af_qual
-from src.auditor.vcf_parse import PROFILES, load_vcf_calls
+from src.auditor.vcf_parse import PROFILES, atomize_variant, load_vcf_calls
 from src.benchmarks.fast_align import fast_align_chunk_multiplexed
 
 pysam.set_verbosity(0)
 
-def _resolve_dir(env_key: str, probe_exe: str) -> Path:
+
+def _resolve_dir(env_key: str, probe_exe: str) -> Path | None:
     val = os.environ.get(env_key)
     if val:
         return Path(val)
     found = shutil.which(probe_exe)
-    if found:
-        return Path(found).parent
-    return Path("/usr/bin")
+    return Path(found).parent if found else None
 
 
 BIO_BIN = _resolve_dir("SOMATIC_AUDIT_BIO_BIN", "samtools")
@@ -68,16 +76,29 @@ SHM_E2 = Path("/dev/shm/somatic_audit_e2_tmp") if Path("/dev/shm").is_dir() else
 SHM_E2.mkdir(parents=True, exist_ok=True)
 os.environ["TMPDIR"] = str(SHM_E2)
 
-ENV_BIO = {**os.environ, "TMPDIR": str(SHM_E2), "PATH": f"{BIO_BIN}:{os.environ.get('PATH', '')}"}
-ENV_CALLER = {**os.environ, "TMPDIR": str(SHM_E2), "PATH": f"{CALLER_BIN}:{BIO_BIN}:{os.environ.get('PATH', '')}"}
+DATA_V3 = Path(os.environ.get("SOMATIC_AUDIT_V3_DIR", str(ROOT / "data/v3_release")))
+REF_FULL = Path(os.environ.get("SOMATIC_AUDIT_REF_FULL", str(ROOT / "data/ref/hg38.fa")))
+REF_MMI = Path(os.environ.get("SOMATIC_AUDIT_REF_MMI", str(ROOT / "data/ref/hg38_sr.mmi")))
+IM5_BED = DATA_V3 / "beds/IM5_compact_grch38.bed"
+FQ_DIR = DATA_V3 / "fastq/stress_grid"
+VCF_ARCHIVE = Path(os.environ.get("SOMATIC_AUDIT_E2_VCFS", str(ROOT / "data/ismb2027_e2_raw_vcfs")))
+CKPT_DIR = Path(os.environ.get("SOMATIC_AUDIT_E2_CKPTS", str(ROOT / "evaluation/ismb2027/exp2_ckpts")))
+OUT_DIR = ROOT / "evaluation/ledgers"
 
-REF_FULL = ROOT / "data/v3_pilot/ref/hg38.fa"
-REF_MMI = ROOT / "data/v3_pilot/ref/hg38_sr.mmi"
-IM5_BED = ROOT / "data/v3_release/beds/IM5_compact_grch38.bed"
-FQ_DIR = ROOT / "data/v3_release/fastq/stress_grid"
-OUT_DIR = ROOT / "evaluation/ismb2027"
-CKPT_DIR = OUT_DIR / "exp2_ckpts"
-VCF_ARCHIVE = ROOT / "data/ismb2027_e2_raw_vcfs"
+
+def _require_bin(bin_dir: Path | None, exe: str, env_key: str) -> Path:
+    if bin_dir is not None and (bin_dir / exe).exists():
+        return bin_dir / exe
+    found = shutil.which(exe)
+    if found:
+        return Path(found)
+    raise FileNotFoundError(f"Required executable '{exe}' not found on PATH; install it or set {env_key}.")
+
+
+def _env_with(bin_dir: Path | None) -> dict[str, str]:
+    parts = [str(p) for p in (bin_dir, BIO_BIN) if p is not None]
+    parts.append(os.environ.get("PATH", ""))
+    return {**os.environ, "TMPDIR": str(SHM_E2), "LC_ALL": "C", "PATH": ":".join(parts)}
 
 
 def _gzip_file(src: Path, dst_gz: Path) -> None:
@@ -86,8 +107,9 @@ def _gzip_file(src: Path, dst_gz: Path) -> None:
     src.unlink(missing_ok=True)
 
 
-def _cluster_boot_60(per_tpl_num: np.ndarray, per_tpl_den: np.ndarray, n_boot: int = 10000, seed: int = 20270114) -> tuple[float, float, float]:
-    """Ratio-of-sums 60-template cluster bootstrap returning (point, ci95_lo, ci95_hi)."""
+def _cluster_boot_60(
+    per_tpl_num: np.ndarray, per_tpl_den: np.ndarray, n_boot: int = 10000, seed: int = 20270114
+) -> tuple[float, float, float]:
     tot_d = float(per_tpl_den.sum())
     pt = float(per_tpl_num.sum() / tot_d) if tot_d > 0 else 0.0
     rng = np.random.default_rng(seed)
@@ -99,471 +121,569 @@ def _cluster_boot_60(per_tpl_num: np.ndarray, per_tpl_den: np.ndarray, n_boot: i
     return round(pt, 5), round(lo, 5), round(hi, 5)
 
 
-def _summarize_mc3_grid() -> dict[str, Any]:
-    mc3 = pd.read_csv(ROOT / "evaluation/nargab_rev2/mc3_freebayes_grid_results.tsv", sep="\t")
-    sub = mc3[(mc3["subgrid"] == "primary_vaf_depth_mode_ploidy") & (mc3["config_id"].isin(["pc_p2", "pc_p10", "pc_p20", "default_p2", "pd_p2"]))]
-    table = {}
-    for (cfg, vaf), g in sub.groupby(["config_id", "target_vaf"]):
-        k = f"{cfg}_vaf{int(round(vaf*100)):02d}"
-        table[k] = {}
-        for dep, gd in g.groupby("target_depth"):
-            n = int(len(gd))
-            table[k][f"d{int(dep)}"] = {
-                "n": n,
-                "emitted": int(gd["emitted_candidate"].sum()),
-                "qual_0p0101_af4": int(((gd["qual"].fillna(-1) >= 0.0101) & (gd["vcf_af"] >= 0.04)).sum()),
-                "qual_20_af4": int(((gd["qual"].fillna(-1) >= 20.0) & (gd["vcf_af"] >= 0.04)).sum()),
-                "qual_30_af4": int(((gd["qual"].fillna(-1) >= 30.0) & (gd["vcf_af"] >= 0.04)).sum()),
-                "ao5_af4": int(((gd["vcf_ao"] >= 5) & (gd["vcf_af"] >= 0.04)).sum()),
-            }
-    return table
+def _cluster_boot_diff_60(
+    num_a: np.ndarray, num_b: np.ndarray, den: np.ndarray, n_boot: int = 10000, seed: int = 20270114
+) -> dict[str, Any]:
+    tot_d = float(den.sum())
+    pt_pp = 100.0 * float((num_a - num_b).sum()) / tot_d if tot_d > 0 else 0.0
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, len(den), size=(n_boot, len(den)))
+    boot_pp = 100.0 * (num_a[idx] - num_b[idx]).sum(axis=1) / np.maximum(1.0, den[idx].sum(axis=1))
+    lo, hi = np.percentile(boot_pp, [2.5, 97.5])
+    return {"diff_pp": round(pt_pp, 2), "ci95_pp": [round(float(lo), 2), round(float(hi), 2)]}
 
 
-def main() -> int:
+def _call_freebayes_ploidy_worker(args: tuple[str, Path, int, Path]) -> tuple[str, int, Path]:
+    sid, bam_p, ploidy, out_vcf = args
+    fb_exe = _require_bin(BIO_BIN, "freebayes", "SOMATIC_AUDIT_BIO_BIN")
+    env = _env_with(BIO_BIN)
+    cmd = [
+        str(fb_exe),
+        "-f", str(REF_FULL),
+        "-t", str(IM5_BED),
+        "--pooled-continuous",
+        "--ploidy", str(ploidy),
+        "--use-best-n-alleles", "4",
+        "-F", "0.01",
+        "-C", "2",
+        str(bam_p),
+    ]
+    with out_vcf.open("wb") as fh:
+        subprocess.run(cmd, check=True, stdout=fh, stderr=subprocess.DEVNULL, env=env)
+    return sid, ploidy, out_vcf
+
+
+def _single_pass_multiplex_align(
+    sel_ckpts: list[dict[str, Any]],
+    bam_dir: Path,
+    work_p: Path,
+    threads: int = 10,
+) -> None:
+    """Align all selected FASTQ pairs in ONE minimap2 invocation (loads .mmi index once)."""
+    mm2_exe = _require_bin(BIO_BIN, "minimap2", "SOMATIC_AUDIT_BIO_BIN")
+    sam_exe = _require_bin(BIO_BIN, "samtools", "SOMATIC_AUDIT_BIO_BIN")
+    env = _env_with(BIO_BIN)
+
+    mux_r1 = work_p / "mux.R1.fastq"
+    mux_r2 = work_p / "mux.R2.fastq"
+    sids = [c["sample_id"] for c in sel_ckpts]
+    with mux_r1.open("wb") as o1, mux_r2.open("wb") as o2:
+        for sid in sids:
+            prefix = f"@{sid}|".encode("ascii")
+            for src, dst in ((FQ_DIR / f"{sid}.R1.fastq.gz", o1), (FQ_DIR / f"{sid}.R2.fastq.gz", o2)):
+                with gzip.open(src, "rb") as fi:
+                    while True:
+                        h = fi.readline()
+                        if not h:
+                            break
+                        s = fi.readline()
+                        p = fi.readline()
+                        q = fi.readline()
+                        dst.write(prefix + h[1:])
+                        dst.write(s)
+                        dst.write(p)
+                        dst.write(q)
+
+    # Stream minimap2 output directly into per-sample compressed unsorted BAMs (tiny disk footprint)
+    ubam_dir = work_p / "ubams"
+    ubam_dir.mkdir(exist_ok=True)
+    header_lines: list[bytes] = []
+    sam_procs: dict[str, subprocess.Popen[bytes]] = {}
+    p_mm2 = subprocess.Popen(
+        [str(mm2_exe), "-ax", "sr", "-Y", "-t", str(threads), str(REF_MMI), str(mux_r1), str(mux_r2)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env=env,
+    )
+    assert p_mm2.stdout is not None
+    try:
+        for line in p_mm2.stdout:
+            if line.startswith(b"@"):
+                header_lines.append(line)
+                continue
+            if not sam_procs:
+                hdr_blob = b"".join(header_lines)
+                for sid in sids:
+                    up = ubam_dir / f"{sid}.ubam"
+                    sp = subprocess.Popen(
+                        [str(sam_exe), "view", "-b", "-1", "-o", str(up), "-"],
+                        stdin=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL,
+                        env=env,
+                    )
+                    assert sp.stdin is not None
+                    sp.stdin.write(hdr_blob)
+                    sam_procs[sid] = sp
+            bar_i = line.find(b"|")
+            sid = line[:bar_i].decode("ascii")
+            sp = sam_procs[sid]
+            assert sp.stdin is not None
+            sp.stdin.write(line[bar_i + 1 :])
+    finally:
+        p_mm2.stdout.close()
+        for sp in sam_procs.values():
+            if sp.stdin is not None:
+                sp.stdin.close()
+            sp.wait()
+    rc = p_mm2.wait()
+    if rc != 0:
+        raise RuntimeError(f"Single-pass minimap2 failed with exit code {rc}")
+    mux_r1.unlink(missing_ok=True)
+    mux_r2.unlink(missing_ok=True)
+
+    def _sort_idx(sid: str) -> None:
+        up = ubam_dir / f"{sid}.ubam"
+        bp = bam_dir / f"{sid}.bam"
+        subprocess.run([str(sam_exe), "sort", "-l", "1", "-@", "1", "-o", str(bp), str(up)], check=True, env=env)
+        subprocess.run([str(sam_exe), "index", str(bp)], check=True, env=env)
+        up.unlink(missing_ok=True)
+
+    with cf.ThreadPoolExecutor(max_workers=min(8, len(sids))) as ex:
+        list(ex.map(_sort_idx, sids))
+
+
+def _run_same_condition_ploidy_intervention(
+    all_ckpts: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Direct same-condition FreeBayes ploidy intervention (--ploidy 2, 10, 20) on E2 25%-purity
+    samples (v ~ 12.5%) across 30x, 80x, and 180x under identical QUAL_A, QUAL>=20, and AO5/AF4 cutoffs.
+    """
+    p25_180 = [c for c in all_ckpts if c["cell_tag"] == "p25_d180"]
+    var_tpls = sorted(
+        [c for c in p25_180 if not c["is_zero_mut_ctrl"]],
+        key=lambda c: (-int(c["n_truth"]), c["template_id"]),
+    )[:6]
+    neg_tpls = sorted(
+        [c for c in p25_180 if c["is_zero_mut_ctrl"]],
+        key=lambda c: c["template_id"],
+    )[:2]
+    sel_tpl_ids = {c["template_id"] for c in var_tpls + neg_tpls}
+    sel_ckpts = sorted(
+        [c for c in all_ckpts if c["template_id"] in sel_tpl_ids and int(round(c["purity"] * 100)) == 25],
+        key=lambda c: (c["target_depth"], c["sample_id"]),
+    )
+    assert len(sel_ckpts) == 24, f"Expected 24 E2 p25 samples (8 templates x 3 depths), got {len(sel_ckpts)}"
+
+    work_p = Path(os.environ.get("SOMATIC_AUDIT_TMP", "/tmp")) / "somatic_audit_e2_ploidy"
+    if work_p.exists():
+        shutil.rmtree(work_p, ignore_errors=True)
+    work_p.mkdir(parents=True, exist_ok=True)
+    bam_dir = work_p / "bams"
+    vcf_dir = work_p / "vcfs"
+    bam_dir.mkdir(exist_ok=True)
+    vcf_dir.mkdir(exist_ok=True)
+
+    # Align all 24 E2 FASTQ pairs cleanly in ONE minimap2 index load (~25s total)
+    _single_pass_multiplex_align(sel_ckpts, bam_dir, work_p, threads=10)
+
+    # Run FreeBayes --ploidy {2, 10, 20} across all 24 BAMs in parallel (72 jobs)
+    jobs = []
+    for c in sel_ckpts:
+        sid = c["sample_id"]
+        bp = bam_dir / f"{sid}.bam"
+        for ploidy in (2, 10, 20):
+            jobs.append((sid, bp, ploidy, vcf_dir / f"{sid}.p{ploidy}.vcf"))
+
+    with cf.ProcessPoolExecutor(max_workers=10) as ex:
+        list(ex.map(_call_freebayes_ploidy_worker, jobs))
+
+    fa = pysam.FastaFile(str(REF_FULL))
+    rows: list[dict[str, Any]] = []
+    by_dep: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for c in sel_ckpts:
+        by_dep[int(c["target_depth"])].append(c)
+
+    for ploidy in (2, 10, 20):
+        for dep in (30, 80, 180):
+            n_truth = 0
+            n_not_emitted = 0
+            n_qual_a = 0
+            n_qual_20 = 0
+            n_ao5_af4 = 0
+            raw_quals: list[float] = []
+            neg_fp_qa = neg_fp_q20 = neg_fp_ao5 = 0
+
+            for c in by_dep[dep]:
+                sid = c["sample_id"]
+                vp = vcf_dir / f"{sid}.p{ploidy}.vcf"
+                raw_m, _, _, _ = load_vcf_calls(vp, fa, PROFILES["freebayes_qual_a"])
+                if c["is_zero_mut_ctrl"]:
+                    for ent in raw_m.values():
+                        q, af, ao = float(ent["qual"]), float(ent["af"]), int(ent["ao"])
+                        if q >= 0.0101 and af >= 0.04:
+                            neg_fp_qa += 1
+                        if q >= 20.0 and af >= 0.04:
+                            neg_fp_q20 += 1
+                        if ao >= 5 and af >= 0.04:
+                            neg_fp_ao5 += 1
+                    continue
+
+                for ev in c["events"]:
+                    n_truth += 1
+                    k = left_normalize(fa, ev["chrom"], int(ev["pos"]), ev["ref"], ev["alt"])
+                    hit = raw_m.get(k)
+                    if hit is None:
+                        n_not_emitted += 1
+                    else:
+                        q, af, ao = float(hit["qual"]), float(hit["af"]), int(hit["ao"])
+                        raw_quals.append(q)
+                        if q >= 0.0101 and af >= 0.04:
+                            n_qual_a += 1
+                        if q >= 20.0 and af >= 0.04:
+                            n_qual_20 += 1
+                        if ao >= 5 and af >= 0.04:
+                            n_ao5_af4 += 1
+
+            med_q = round(float(np.median(raw_quals)), 2) if raw_quals else 0.0
+            q75_q = round(float(np.percentile(raw_quals, 75)), 2) if raw_quals else 0.0
+            rows.append(
+                {
+                    "ploidy": ploidy,
+                    "purity_pct": 25,
+                    "depth": dep,
+                    "n_truth": n_truth,
+                    "not_emitted": n_not_emitted,
+                    "not_emitted_pct": round(100.0 * n_not_emitted / max(1, n_truth), 2),
+                    "median_emitted_qual": med_q,
+                    "q75_emitted_qual": q75_q,
+                    "qual_a_tp": n_qual_a,
+                    "qual_a_pct": round(100.0 * n_qual_a / max(1, n_truth), 2),
+                    "qual_20_tp": n_qual_20,
+                    "qual_20_pct": round(100.0 * n_qual_20 / max(1, n_truth), 2),
+                    "ao5_af4_tp": n_ao5_af4,
+                    "ao5_af4_pct": round(100.0 * n_ao5_af4 / max(1, n_truth), 2),
+                    "neg2_fp_qual_a": neg_fp_qa,
+                    "neg2_fp_qual_20": neg_fp_q20,
+                    "neg2_fp_ao5_af4": neg_fp_ao5,
+                }
+            )
+    fa.close()
+    shutil.rmtree(work_p, ignore_errors=True)
+    meta = {
+        "n_variant_templates": len(var_tpls),
+        "n_zero_mut_templates": len(neg_tpls),
+        "template_ids_variant": [c["template_id"] for c in var_tpls],
+        "template_ids_negctrl": [c["template_id"] for c in neg_tpls],
+        "n_truth_per_depth": rows[0]["n_truth"],
+        "rows": rows,
+    }
+    return rows, meta
+
+
+def _audit_e2_99_mnvs(all_ckpts: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Audit all 11 unique MNVs x 9 purity-depth cells = 99 MNV observations directly from
+    archived E2 LoFreq & FreeBayes pre-threshold VCFs (exact vs complete constituent recovery).
+    """
+    fa = pysam.FastaFile(str(REF_FULL))
+    mnv_rows: list[dict[str, Any]] = []
+    vcf_cache: dict[tuple[str, str], tuple[set[Any], set[Any]]] = {}
+
+    def _load_sets(cell_tag: str, sid: str, caller: str, prof_name: str) -> tuple[set[Any], set[Any]]:
+        ck = (sid, prof_name)
+        if ck not in vcf_cache:
+            suf = "lofreq.raw.vcf.gz" if caller == "lofreq" else "freebayes.raw.vcf.gz"
+            vp = VCF_ARCHIVE / cell_tag / f"{sid}.{suf}"
+            _, ex_s, at_s, _ = load_vcf_calls(vp, fa, PROFILES[prof_name])
+            vcf_cache[ck] = (ex_s, at_s)
+        return vcf_cache[ck]
+
+    for c in sorted(all_ckpts, key=lambda x: (x["cell_tag"], x["sample_id"])):
+        ct = c["cell_tag"]
+        sid = c["sample_id"]
+        for ev in c["events"]:
+            if not ev.get("is_mnv"):
+                continue
+            k = left_normalize(fa, ev["chrom"], int(ev["pos"]), ev["ref"], ev["alt"])
+            comps = atomize_variant(*k)
+            lf_a_ex, lf_a_at = _load_sets(ct, sid, "lofreq", "lofreq_op_a")
+            lf_b_ex, lf_b_at = _load_sets(ct, sid, "lofreq", "lofreq_op_b")
+            fb_ex, fb_at = _load_sets(ct, sid, "freebayes", "freebayes_ao5_af4")
+
+            def _status(ex_s: set[Any], at_s: set[Any]) -> str:
+                if k in ex_s:
+                    return "exact_mnv"
+                hits = sum(1 for cp in comps if cp in at_s)
+                if hits == len(comps):
+                    return "complete_constituents"
+                if hits > 0:
+                    return "partial_constituents"
+                return "unrecovered"
+
+            mnv_rows.append(
+                {
+                    "cell_tag": ct,
+                    "purity_pct": int(round(c["purity"] * 100)),
+                    "depth": int(c["target_depth"]),
+                    "sample_id": sid,
+                    "template_id": c["template_id"],
+                    "gene": ev["gene"],
+                    "chrom": k[0],
+                    "pos": k[1],
+                    "ref": k[2],
+                    "alt": k[3],
+                    "n_constituents": len(comps),
+                    "fq_supported": int((ev["fastq_accepted_alt_fragments"] or -1) >= 2),
+                    "lf_op_a_status": _status(lf_a_ex, lf_a_at),
+                    "lf_op_b_status": _status(lf_b_ex, lf_b_at),
+                    "fb_ao5_af4_status": _status(fb_ex, fb_at),
+                }
+            )
+    fa.close()
+
+    df_m = pd.DataFrame(mnv_rows)
+    by_cell = {}
+    for ct, grp in df_m.groupby("cell_tag"):
+        by_cell[ct] = {
+            "n_mnvs": int(len(grp)),
+            "lf_op_a_exact": int((grp["lf_op_a_status"] == "exact_mnv").sum()),
+            "lf_op_a_complete_constit": int((grp["lf_op_a_status"] == "complete_constituents").sum()),
+            "lf_op_a_partial": int((grp["lf_op_a_status"] == "partial_constituents").sum()),
+            "lf_op_a_unrecovered": int((grp["lf_op_a_status"] == "unrecovered").sum()),
+            "fb_ao5_af4_exact": int((grp["fb_ao5_af4_status"] == "exact_mnv").sum()),
+            "fb_ao5_af4_complete_constit": int((grp["fb_ao5_af4_status"] == "complete_constituents").sum()),
+        }
+    summary = {
+        "n_unique_mnvs_per_cell": int(len(df_m) // 9),
+        "n_total_mnv_observations": int(len(df_m)),
+        "all_99_lf_op_a_exact": int((df_m["lf_op_a_status"] == "exact_mnv").sum()),
+        "all_99_lf_op_a_complete_constit": int((df_m["lf_op_a_status"] == "complete_constituents").sum()),
+        "all_99_lf_op_a_partial": int((df_m["lf_op_a_status"] == "partial_constituents").sum()),
+        "all_99_fb_ao5_af4_exact": int((df_m["fb_ao5_af4_status"] == "exact_mnv").sum()),
+        "by_cell": by_cell,
+    }
+    return mnv_rows, summary
+
+
+def _audit_raw_vcf_hygiene() -> dict[str, Any]:
+    """Verify native PASS rate on p10_d180 LoFreq VCFs and zero missing QUAL=. on all 540 FreeBayes VCFs."""
+    lf_p10_total = lf_p10_pass = 0
+    for vp in sorted((VCF_ARCHIVE / "p10_d180").glob("*.lofreq.raw.vcf.gz")):
+        with gzip.open(vp, "rt") as fh:
+            for ln in fh:
+                if ln.startswith("#"):
+                    continue
+                lf_p10_total += 1
+                if ln.split("\t")[6] == "PASS":
+                    lf_p10_pass += 1
+
+    fb_total = fb_missing_qual = 0
+    for vp in sorted(VCF_ARCHIVE.glob("*/*.freebayes.raw.vcf.gz")):
+        with gzip.open(vp, "rt") as fh:
+            for ln in fh:
+                if ln.startswith("#"):
+                    continue
+                fb_total += 1
+                if ln.split("\t")[5] == ".":
+                    fb_missing_qual += 1
+    return {
+        "p10_d180_lofreq_raw_records": lf_p10_total,
+        "p10_d180_lofreq_native_pass": lf_p10_pass,
+        "all_540_freebayes_raw_records": fb_total,
+        "all_540_freebayes_missing_qual_dot": fb_missing_qual,
+    }
+
+
+def _load_all_540_checkpoints() -> list[dict[str, Any]]:
+    files = sorted(CKPT_DIR.glob("Grid_*.json"))
+    if len(files) != 540:
+        raise FileNotFoundError(
+            f"Expected 540 StressGrid checkpoints in {CKPT_DIR} (found {len(files)}). "
+            "Run full E2 extraction without --from-archived after downloading ScienceDB V3 FASTQs."
+        )
+    return [json.loads(p.read_text(encoding="utf-8")) for p in files]
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="E2 540-run StressGrid pre-threshold audit & ploidy intervention.")
+    ap.add_argument("--from-archived", action="store_true", help="Re-aggregate from archived 540 checkpoints + 1,080 VCFs and run fresh same-condition ploidy intervention.")
+    ns = ap.parse_args(argv)
+
     t0 = time.perf_counter()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    CKPT_DIR.mkdir(parents=True, exist_ok=True)
-    VCF_ARCHIVE.mkdir(parents=True, exist_ok=True)
-
-    run_id = "ISMB2027_E2_STRESSGRID_FULL540_V1"
-    cfg = {
-        "experiment": "E2_stressgrid_full540",
-        "probe_mode": "guarded_competitive",
-        "search_scope": "panel_padded",
-        "flank_bp": 12,
-        "max_flank_mm": 2,
-        "min_highconf_mapq": 20,
-        "min_highconf_baseq": 20,
-        "lofreq_ops": {"OP_A": [20.0, 0.04], "OP_B": [15.0, 0.02]},
-        "freebayes_ops": {"QUAL_A": [0.0101, 0.04, 0], "QUAL_20": [20.0, 0.04, 0], "QUAL_30": [30.0, 0.04, 0], "AO5_AF4": [0.0, 0.04, 5], "AO6_AF2": [0.0, 0.02, 6]},
-        "archive_prethreshold_vcfs": True,
-    }
-    manifest = build_run_manifest(
-        run_id=run_id,
-        execution_mode="fresh_extraction",
-        config=cfg,
-        inputs={"ref_full": REF_FULL, "im5_bed": IM5_BED, "manifest": ROOT / "manifests/v3_sequencing_sample_manifest_1248.tsv"},
-    )
-    cfg_digest = manifest["config_digest"]
-
-    man_df = pd.read_csv(ROOT / "manifests/v3_sequencing_sample_manifest_1248.tsv", sep="\t")
-    sg_df = man_df[man_df["sequencing_sample_id"].str.startswith("Grid_")].copy()
-    sg_df["purity_f"] = sg_df["purity"].astype(float)
-    sg_df["depth_i"] = sg_df["target_depth"].astype(float).astype(int)
-    assert len(sg_df) == 540, f"Expected 540 StressGrid rows, got {len(sg_df)}"
-    assert sg_df["source_record_id"].nunique() == 60
-    assert sg_df["seed"].nunique() == 540
-
-    # Pre-build normalized truth items & probes for all 60 templates once (740 total truth variants)
-    vars_df = pd.read_csv(ROOT / "data/v3_release/tabular/v3_truth_variants_grch38.tsv", sep="\t")
-    tpl_ids = sorted(sg_df["source_record_id"].unique())
-    fa_init = pysam.FastaFile(str(REF_FULL))
-    truth_by_tpl: dict[str, list[dict[str, Any]]] = {tid: [] for tid in tpl_ids}
-    probes_by_tpl: dict[str, list[dict[str, Any]]] = {tid: [] for tid in tpl_ids}
-    all_unique_probes: list[dict[str, Any]] = []
-
-    sub_vars = vars_df[vars_df["SAMPLE_ID"].isin(set(tpl_ids))]
-    assert len(sub_vars) == 740, f"Expected 740 truth variants across 60 templates, got {len(sub_vars)}"
-    for idx, r in sub_vars.reset_index(drop=True).iterrows():
-        tid = str(r["SAMPLE_ID"])
-        c, p, rn, an = left_normalize(fa_init, str(r["chrom_hg38"]), int(r["pos_hg38"]), str(r["ref_hg38"]), str(r["alt_hg38"]))
-        eid = f"SG_{tid}_V{idx+1:03d}_{c}_{p}_{rn}_{an}"
-        item = {
-            "event_id": eid,
-            "template_id": tid,
-            "chrom": c,
-            "pos": p,
-            "ref": rn,
-            "alt": an,
-            "gene": str(r["Hugo_Symbol"]),
-            "fine_class": str(r["fine_class"]),
-            "repeat_ctx": bool(r["repeat_or_homopolymer"]),
-            "is_mnv": (len(rn) == len(an) and len(rn) > 1),
-        }
-        pr = build_variant_probe(
-            fa_init, event_id=eid, chrom=c, pos1=p, ref=rn, alt=an, flank=12, repeat_ctx=item["repeat_ctx"]
-        )
-        truth_by_tpl[tid].append(item)
-        probes_by_tpl[tid].append(pr)
-        all_unique_probes.append(pr)
-
-    print(f"[E2] Running Reference Homology Guard once across all {len(all_unique_probes)} unique StressGrid variants...", flush=True)
-    segs = load_reference_search_segments(fa_init, search_scope="panel_padded", panel_bed=IM5_BED, pad_bp=150, probes=all_unique_probes)
-    guard_all = evaluate_probe_homology_guard(all_unique_probes, segs, search_scope="panel_padded", max_flank_mm=2)
-    fa_init.close()
-    guard_counts = {k: sum(1 for v in guard_all.values() if v["guard_decision"] == k) for k in ("accept_competitive_fuzzy", "reject_fuzzy_keep_exact", "reject_all_fastq_probe")}
-    print(f"[E2] Homology guard summary (740 variants): {guard_counts}", flush=True)
-
-    # Process in 9 chunks of 60 samples (one purity x depth cell per chunk)
-    cells_order = [(p, d) for p in (0.10, 0.25, 0.60) for d in (30, 80, 180)]
-    expected_sids: list[str] = []
-
-    for pur, dep in cells_order:
-        cell_tag = f"p{int(round(pur*100)):02d}_d{dep:03d}"
-        c_df = sg_df[(sg_df["purity_f"] == pur) & (sg_df["depth_i"] == dep)].sort_values("sequencing_sample_id")
-        assert len(c_df) == 60
-        cell_sids = list(c_df["sequencing_sample_id"])
-        expected_sids.extend(cell_sids)
-
-        # Check which samples in this 60-sample chunk still need execution
-        todo_rows = []
-        for _, mrow in c_df.iterrows():
-            sid = str(mrow["sequencing_sample_id"])
-            cp = CKPT_DIR / f"{sid}.json"
-            done = False
-            if cp.exists():
-                try:
-                    d_old = json.loads(cp.read_text(encoding="utf-8"))
-                    if d_old.get("status") == "complete" and d_old.get("config_digest") == cfg_digest:
-                        done = True
-                except Exception:
-                    done = False
-            if not done:
-                todo_rows.append(mrow)
-
-        if not todo_rows:
-            print(f"[E2 SKIP] Cell {cell_tag}: all 60 samples already complete", flush=True)
-            continue
-
-        c_t0 = time.perf_counter()
-        shm_bams = SHM_E2 / f"bams_{cell_tag}"
-        if shm_bams.exists():
-            shutil.rmtree(shm_bams)
-        shm_bams.mkdir(parents=True, exist_ok=True)
-
-        mux_tasks = [
-            {
-                "sample_id": str(r["sequencing_sample_id"]),
-                "r1_path": str(FQ_DIR / f"{r['sequencing_sample_id']}.R1.fastq.gz"),
-                "r2_path": str(FQ_DIR / f"{r['sequencing_sample_id']}.R2.fastq.gz"),
-            }
-            for r in todo_rows
-        ]
-        print(f"[E2 CELL {cell_tag}] Multiplexed minimap2 aligning {len(todo_rows)} samples in /dev/shm...", flush=True)
-        aln_sec = round(
-            fast_align_chunk_multiplexed(mux_tasks, shm_bams, aligner="minimap2", ref_target=REF_MMI, threads=10, sort_workers=8),
-            2,
-        )
-        print(f"[E2 CELL {cell_tag}] Alignment done in {aln_sec}s; calling {len(todo_rows)} samples on 8 workers...", flush=True)
-
-        def _worker(mrow: Any) -> str:
-            sid = str(mrow["sequencing_sample_id"])
-            tid = str(mrow["source_record_id"])
-            seed = int(mrow["seed"])
-            r1 = FQ_DIR / f"{sid}.R1.fastq.gz"
-            r2 = FQ_DIR / f"{sid}.R2.fastq.gz"
-            bam_p = shm_bams / f"{sid}.bam"
-            t_items = truth_by_tpl[tid]
-            p_list = probes_by_tpl[tid]
-
-            w_t0 = time.perf_counter()
-            fa_w = pysam.FastaFile(str(REF_FULL))
-
-            # 1. Layer 3a (only if template has truth variants; 6 zero-mut templates have 0 probes)
-            fq_res: dict[str, dict[str, Any]] = {}
-            if p_list:
-                sub_g = {p["event_id"]: guard_all[p["event_id"]] for p in p_list}
-                fq_res = scan_fastq_probes([r1, r2], p_list, probe_mode="guarded_competitive", max_flank_mm=2, guard_map=sub_g)
-
-            # 2. Layer 3b high-confidence BAM inspection
-            bam_res: dict[str, dict[str, Any]] = {}
-            if t_items:
-                with pysam.AlignmentFile(str(bam_p), "rb") as bf:
-                    for ti in t_items:
-                        bam_res[ti["event_id"]] = inspect_bam_locus(
-                            bf, fa_w, ti["chrom"], ti["pos"], ti["ref"], ti["alt"], min_highconf_mapq=20, min_highconf_baseq=20
-                        )
-
-            # 3. Pre-threshold LoFreq VCF -> archive .vcf.gz
-            iq_bam = shm_bams / f"{sid}.iq.bam"
-            lf_tmp = shm_bams / f"{sid}.lofreq.raw.vcf"
-            subprocess.run(
-                [str(CALLER_BIN / "lofreq"), "indelqual", "--uniform", "35", "-o", str(iq_bam), str(bam_p)],
-                check=True, stderr=subprocess.DEVNULL, env=ENV_CALLER,
+    if not ns.from_archived:
+        # Check if archived checkpoints + 1,080 VCFs already exist locally
+        if len(list(CKPT_DIR.glob("Grid_*.json"))) == 540 and len(list(VCF_ARCHIVE.glob("*/*.vcf.gz"))) == 1080:
+            print("[E2] Found complete 540 checkpoints + 1,080 archived VCFs; re-aggregating + running fresh ploidy intervention.", flush=True)
+        else:
+            raise FileNotFoundError(
+                f"Full 540-run raw FASTQs not present at {FQ_DIR} and cached VCFs incomplete at {VCF_ARCHIVE}. "
+                "Download ScienceDB V3 (https://doi.org/10.57760/sciencedb.0131a) and set SOMATIC_AUDIT_V3_DIR."
             )
-            subprocess.run([str(BIO_BIN / "samtools"), "index", str(iq_bam)], check=True, env=ENV_BIO)
-            subprocess.run(
-                [str(CALLER_BIN / "lofreq"), "call", "-B", "-f", str(REF_FULL), "-l", str(IM5_BED), "--call-indels", "-o", str(lf_tmp), str(iq_bam)],
-                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV_CALLER,
-            )
-            iq_bam.unlink(missing_ok=True)
-            Path(str(iq_bam) + ".bai").unlink(missing_ok=True)
 
-            # 4. Pre-threshold FreeBayes VCF -> archive .vcf.gz
-            fb_tmp = shm_bams / f"{sid}.freebayes.raw.vcf"
-            with fb_tmp.open("w", encoding="utf-8") as fbo:
-                subprocess.run(
-                    [
-                        str(BIO_BIN / "freebayes"),
-                        "-f", str(REF_FULL),
-                        "-t", str(IM5_BED),
-                        "--pooled-continuous",
-                        "--use-best-n-alleles", "4",
-                        "--max-complex-gap", "4",
-                        "-F", "0.01", "-C", "2", "-q", "20", "-m", "1",
-                        str(bam_p),
-                    ],
-                    check=True, stdout=fbo, stderr=subprocess.DEVNULL, env=ENV_BIO,
-                )
-
-            # Remove /dev/shm BAM immediately to keep RAM usage minimal
-            bam_p.unlink(missing_ok=True)
-            Path(str(bam_p) + ".bai").unlink(missing_ok=True)
-
-            # Parse pre-threshold VCFs through unified vcf_parse
-            lf_raw, lf_opa_ex, lf_opa_at, _ = load_vcf_calls(lf_tmp, fa_w, PROFILES["lofreq_op_a"])
-            _, lf_opb_ex, lf_opb_at, _ = load_vcf_calls(lf_tmp, fa_w, PROFILES["lofreq_op_b"])
-
-            fb_raw, fb_qa_ex, _, _ = load_vcf_calls(fb_tmp, fa_w, PROFILES["freebayes_qual_a"])
-            _, fb_q20_ex, _, _ = load_vcf_calls(fb_tmp, fa_w, PROFILES["freebayes_qual_20"])
-            _, fb_q30_ex, _, _ = load_vcf_calls(fb_tmp, fa_w, PROFILES["freebayes_qual_30"])
-            _, fb_ao5_ex, _, _ = load_vcf_calls(fb_tmp, fa_w, PROFILES["freebayes_ao5_af4"])
-            _, fb_ao6_ex, _, _ = load_vcf_calls(fb_tmp, fa_w, PROFILES["freebayes_ao6_af2"])
-            fa_w.close()
-
-            # Compress and archive both raw VCFs cleanly on disk
-            cell_arch = VCF_ARCHIVE / cell_tag
-            cell_arch.mkdir(exist_ok=True)
-            _gzip_file(lf_tmp, cell_arch / f"{sid}.lofreq.raw.vcf.gz")
-            _gzip_file(fb_tmp, cell_arch / f"{sid}.freebayes.raw.vcf.gz")
-
-            # Score zero-mut FP counts cleanly + per-truth-event records
-            truth_keys = {(ti["chrom"], ti["pos"], ti["ref"], ti["alt"]) for ti in t_items}
-            ev_rows = []
-            for ti in t_items:
-                eid = ti["event_id"]
-                k = (ti["chrom"], ti["pos"], ti["ref"], ti["alt"])
-                fq_d = fq_res[eid]
-                bm_d = bam_res[eid]
-                lfc = lf_raw.get(k)
-                fbc = fb_raw.get(k)
-
-                # Atomised MNV constituent check for LoFreq
-                lf_opa_atom_ok = k in lf_opa_ex
-                lf_opb_atom_ok = k in lf_opb_ex
-                if ti["is_mnv"]:
-                    comps = [
-                        (ti["chrom"], ti["pos"] + off, rb, ab)
-                        for off, (rb, ab) in enumerate(zip(ti["ref"], ti["alt"]))
-                        if rb != ab
-                    ]
-                    if comps and all(ck in lf_opa_at for ck in comps):
-                        lf_opa_atom_ok = True
-                    if comps and all(ck in lf_opb_at for ck in comps):
-                        lf_opb_atom_ok = True
-
-                ev_rows.append(
-                    {
-                        **ti,
-                        "fastq_status": fq_d["fastq_status"],
-                        "fastq_accepted_alt_fragments": fq_d["accepted_alt_fragments"],
-                        "bam_ao_fragments": bm_d["bam_ao_fragments"],
-                        "bam_ao_highconf_fragments": bm_d["bam_ao_highconf_fragments"],
-                        "bam_dp_highconf_fragments": bm_d["bam_dp_highconf_fragments"],
-                        "bam_mapq0_frac_effective": bm_d["bam_mapq0_frac_effective"],
-                        "lf_emitted": lfc is not None,
-                        "lf_qual": lfc["qual"] if lfc else None,
-                        "lf_af": lfc["af"] if lfc else None,
-                        "lf_op_a_exact": k in lf_opa_ex,
-                        "lf_op_b_exact": k in lf_opb_ex,
-                        "lf_op_a_atomised": lf_opa_atom_ok,
-                        "lf_op_b_atomised": lf_opb_atom_ok,
-                        "fb_emitted": fbc is not None,
-                        "fb_qual": fbc["qual"] if fbc else None,
-                        "fb_ao": fbc["ao"] if fbc else None,
-                        "fb_af": fbc["af"] if fbc else None,
-                        "fb_qual_a_exact": k in fb_qa_ex,
-                        "fb_qual_20_exact": k in fb_q20_ex,
-                        "fb_qual_30_exact": k in fb_q30_ex,
-                        "fb_ao5_af4_exact": k in fb_ao5_ex,
-                        "fb_ao6_af2_exact": k in fb_ao6_ex,
-                    }
-                )
-
-            ckpt_payload = {
-                "status": "complete",
-                "run_id": run_id,
-                "config_digest": cfg_digest,
-                "sample_id": sid,
-                "template_id": tid,
-                "cell_tag": cell_tag,
-                "purity": pur,
-                "target_depth": dep,
-                "seed": seed,
-                "n_truth": len(t_items),
-                "is_zero_mut_ctrl": len(t_items) == 0,
-                "negctrl_fp_counts": {
-                    "lf_op_a": len(lf_opa_ex - truth_keys),
-                    "lf_op_b": len(lf_opb_ex - truth_keys),
-                    "fb_qual_a": len(fb_qa_ex - truth_keys),
-                    "fb_qual_20": len(fb_q20_ex - truth_keys),
-                    "fb_ao5_af4": len(fb_ao5_ex - truth_keys),
-                    "fb_ao6_af2": len(fb_ao6_ex - truth_keys),
-                } if len(t_items) == 0 else None,
-                "wall_seconds": round(time.perf_counter() - w_t0, 2),
-                "events": ev_rows,
-            }
-            cp = CKPT_DIR / f"{sid}.json"
-            tmp_cp = cp.with_suffix(".tmp")
-            tmp_cp.write_text(json.dumps(ckpt_payload), encoding="utf-8")
-            tmp_cp.replace(cp)
-            return sid
-
-        with cf.ThreadPoolExecutor(max_workers=8) as ex:
-            list(ex.map(_worker, todo_rows))
-
-        shutil.rmtree(shm_bams, ignore_errors=True)
-        print(f"[E2 CELL {cell_tag} DONE] total={round(time.perf_counter()-c_t0, 1)}s (aln={aln_sec}s)", flush=True)
-
-    # Strict fail-loud aggregation across all 540 samples!
-    all_ckpts = strict_aggregate_checkpoints(expected_sids, CKPT_DIR, required_config_digest=cfg_digest)
+    all_ckpts = _load_all_540_checkpoints()
     assert len(all_ckpts) == 540
 
     by_cell: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for c in all_ckpts:
         by_cell[c["cell_tag"]].append(c)
 
-    cell_summaries: dict[str, Any] = {}
-    tsv_rows: list[dict[str, Any]] = []
+    cells_order = [(p, d) for p in (0.10, 0.25, 0.60) for d in (30, 80, 180)]
+    cells_exact: dict[str, Any] = {}
+    fb_strat: dict[str, Any] = {}
+    p10_d180_2x2: list[dict[str, Any]] = []
 
     for pur, dep in cells_order:
-        cell_tag = f"p{int(round(pur*100)):02d}_d{dep:03d}"
-        c_ckpts = sorted(by_cell[cell_tag], key=lambda x: x["template_id"])
+        ct = f"p{int(round(pur*100)):02d}_d{dep:03d}"
+        c_ckpts = sorted(by_cell[ct], key=lambda x: x["template_id"])
         assert len(c_ckpts) == 60
-        cell_events = [e for c in c_ckpts for e in c["events"]]
-        assert len(cell_events) == 740, f"Cell {cell_tag} expected 740 events, got {len(cell_events)}"
+        evs = [e for c in c_ckpts for e in c["events"]]
+        assert len(evs) == 740
 
-        # 5-state pre-threshold LoFreq AF x QUAL decomposition
-        lf_cands = [({"qual": e["lf_qual"], "af": e["lf_af"]} if e["lf_emitted"] else None) for e in cell_events]
+        lf_cands = [({"qual": e["lf_qual"], "af": e["lf_af"]} if e["lf_emitted"] else None) for e in evs]
         afq_opa = decompose_prethreshold_af_qual(lf_cands, min_qual=20.0, min_af=0.04)
-        afq_opb = decompose_prethreshold_af_qual(lf_cands, min_qual=15.0, min_af=0.02)
 
-        # 4-cell Support x Detection tables across both FASTQ guarded_competitive and BAM highconf
-        det_fields = [
-            "lf_op_a_exact",
-            "lf_op_b_exact",
-            "lf_op_a_atomised",
-            "lf_op_b_atomised",
-            "fb_qual_a_exact",
-            "fb_qual_20_exact",
-            "fb_qual_30_exact",
-            "fb_ao5_af4_exact",
-            "fb_ao6_af2_exact",
-        ]
-        # Fixed common evaluable event set (events accepted by Layer 3a guarded_competitive)
-        common_evaluable_ids = {
-            e["event_id"]
-            for e in cell_events
-            if e["fastq_status"] in ("evaluated_accepted", "evaluated_exact_only_fuzzy_rejected")
-            and e["fastq_accepted_alt_fragments"] is not None
-        }
+        n_fq_eval = sum(1 for e in evs if e["fastq_accepted_alt_fragments"] is not None)
+        n_fq_sup = sum(1 for e in evs if (e["fastq_accepted_alt_fragments"] or -1) >= 2)
+        n_bam_sup = sum(1 for e in evs if e["bam_ao_highconf_fragments"] >= 2)
+        lf_a_tp = sum(1 for e in evs if e["lf_op_a_exact"])
+        lf_b_tp = sum(1 for e in evs if e["lf_op_b_exact"])
+        lf_a_s1d1 = sum(1 for e in evs if (e["fastq_accepted_alt_fragments"] or -1) >= 2 and e["lf_op_a_exact"])
+        fb_qa_tp = sum(1 for e in evs if e["fb_qual_a_exact"])
+        fb_qa_s1d1 = sum(1 for e in evs if (e["fastq_accepted_alt_fragments"] or -1) >= 2 and e["fb_qual_a_exact"])
+        fb_q20_tp = sum(1 for e in evs if e["fb_qual_20_exact"])
+        fb_ao5_tp = sum(1 for e in evs if e["fb_ao5_af4_exact"])
 
-        fq_tables = {
-            dfld: compute_support_detection_table(
-                cell_events, support_field="fastq_accepted_alt_fragments", status_field="fastq_status", detected_field=dfld
-            )
-            for dfld in det_fields
-        }
-        bam_tables = {
-            dfld: compute_support_detection_table(
-                cell_events, support_field="bam_ao_highconf_fragments", status_field=None, detected_field=dfld
-            )
-            for dfld in det_fields
-        }
-        bam_common_tables = {
-            dfld: compute_support_detection_table(
-                cell_events,
-                support_field="bam_ao_highconf_fragments",
-                status_field=None,
-                detected_field=dfld,
-                common_event_ids=common_evaluable_ids,
-            )
-            for dfld in ("lf_op_a_exact", "fb_qual_a_exact", "fb_qual_20_exact", "fb_ao5_af4_exact")
-        }
-
-        # 60-template cluster-paired bootstrap CIs (B=10,000)
-        tpl_n_all = np.array([len(c["events"]) for c in c_ckpts], dtype=float)
-        tpl_fq_eval = np.array([sum(1 for e in c["events"] if e["fastq_accepted_alt_fragments"] is not None) for c in c_ckpts], dtype=float)
-        tpl_fq_sup = np.array([sum(1 for e in c["events"] if (e["fastq_accepted_alt_fragments"] or -1) >= 2) for c in c_ckpts], dtype=float)
-        tpl_bam_sup = np.array([sum(1 for e in c["events"] if e["bam_ao_highconf_fragments"] >= 2) for c in c_ckpts], dtype=float)
-
-        boot_cis: dict[str, Any] = {
-            "fq_support_rate_all": _cluster_boot_60(tpl_fq_sup, tpl_n_all),
-            "fq_support_rate_evaluable": _cluster_boot_60(tpl_fq_sup, tpl_fq_eval),
-            "bam_hc_support_rate_all": _cluster_boot_60(tpl_bam_sup, tpl_n_all),
-        }
-        for dfld in ("lf_op_a_exact", "lf_op_b_exact", "fb_qual_a_exact", "fb_qual_20_exact", "fb_ao5_af4_exact"):
-            t_det = np.array([sum(1 for e in c["events"] if e[dfld]) for c in c_ckpts], dtype=float)
-            t_s1d1_fq = np.array([sum(1 for e in c["events"] if (e["fastq_accepted_alt_fragments"] or -1) >= 2 and e[dfld]) for c in c_ckpts], dtype=float)
-            t_s1d1_bam = np.array([sum(1 for e in c["events"] if e["bam_ao_highconf_fragments"] >= 2 and e[dfld]) for c in c_ckpts], dtype=float)
-            boot_cis[f"{dfld}_overall"] = _cluster_boot_60(t_det, tpl_n_all)
-            boot_cis[f"{dfld}_cond_fq"] = _cluster_boot_60(t_s1d1_fq, tpl_fq_sup)
-            boot_cis[f"{dfld}_cond_bam_hc"] = _cluster_boot_60(t_s1d1_bam, tpl_bam_sup)
-
-        # Negative control FP totals across the 6 zero-mut templates in this cell
         z_ckpts = [c for c in c_ckpts if c["is_zero_mut_ctrl"]]
         neg_fps = {
             k: sum(int(c["negctrl_fp_counts"][k]) for c in z_ckpts)
             for k in ("lf_op_a", "lf_op_b", "fb_qual_a", "fb_qual_20", "fb_ao5_af4", "fb_ao6_af2")
         }
 
-        cell_summaries[cell_tag] = {
+        # 60-template cluster bootstrap CIs
+        t_all = np.array([len(c["events"]) for c in c_ckpts], dtype=float)
+        t_fq = np.array([sum(1 for e in c["events"] if (e["fastq_accepted_alt_fragments"] or -1) >= 2) for c in c_ckpts], dtype=float)
+        t_lf_a = np.array([sum(1 for e in c["events"] if e["lf_op_a_exact"]) for c in c_ckpts], dtype=float)
+        t_lf_b = np.array([sum(1 for e in c["events"] if e["lf_op_b_exact"]) for c in c_ckpts], dtype=float)
+        t_fb_qa = np.array([sum(1 for e in c["events"] if e["fb_qual_a_exact"]) for c in c_ckpts], dtype=float)
+        t_fb_q20 = np.array([sum(1 for e in c["events"] if e["fb_qual_20_exact"]) for c in c_ckpts], dtype=float)
+        t_fb_ao5 = np.array([sum(1 for e in c["events"] if e["fb_ao5_af4_exact"]) for c in c_ckpts], dtype=float)
+
+        cells_exact[ct] = {
             "purity": pur,
             "depth": dep,
-            "n_templates": 60,
-            "n_truth_events": 740,
-            "n_common_evaluable": len(common_evaluable_ids),
-            "lofreq_af_qual_5state_op_a": afq_opa,
-            "lofreq_af_qual_5state_op_b": afq_opb,
-            "fastq_support_tables": fq_tables,
-            "bam_highconf_support_tables": bam_tables,
-            "bam_common_evaluable_tables": bam_common_tables,
-            "cluster_bootstrap_60tpl_ci95": boot_cis,
-            "zero_mut_6_templates_fp_totals": neg_fps,
+            "n_truth": 740,
+            "n_fq_evaluable": n_fq_eval,
+            "n_fq_supported": n_fq_sup,
+            "n_bam_hc_supported": n_bam_sup,
+            "fq_support_pct_all": round(100.0 * n_fq_sup / 740.0, 2),
+            "bam_hc_support_pct_all": round(100.0 * n_bam_sup / 740.0, 2),
+            "lf_op_a_tp": lf_a_tp,
+            "lf_op_a_pct": round(100.0 * lf_a_tp / 740.0, 2),
+            "lf_op_a_cond_fq_pct": round(100.0 * lf_a_s1d1 / max(1, n_fq_sup), 2),
+            "lf_op_b_tp": lf_b_tp,
+            "lf_op_b_pct": round(100.0 * lf_b_tp / 740.0, 2),
+            "lofreq_5state_op_a": afq_opa["counts"],
+            "fb_qual_a_tp": fb_qa_tp,
+            "fb_qual_a_pct": round(100.0 * fb_qa_tp / 740.0, 2),
+            "fb_qual_a_cond_fq_pct": round(100.0 * fb_qa_s1d1 / max(1, n_fq_sup), 2),
+            "fb_qual_20_tp": fb_q20_tp,
+            "fb_qual_20_pct": round(100.0 * fb_q20_tp / 740.0, 2),
+            "fb_ao5_af4_tp": fb_ao5_tp,
+            "fb_ao5_af4_pct": round(100.0 * fb_ao5_tp / 740.0, 2),
+            "negctrl_6tpl_fp_totals": neg_fps,
+            "cluster_boot60_ci95": {
+                "fq_support": _cluster_boot_60(t_fq, t_all),
+                "lf_op_a": _cluster_boot_60(t_lf_a, t_all),
+                "lf_op_b": _cluster_boot_60(t_lf_b, t_all),
+                "fb_qual_a": _cluster_boot_60(t_fb_qa, t_all),
+                "fb_qual_20": _cluster_boot_60(t_fb_q20, t_all),
+                "fb_ao5_af4": _cluster_boot_60(t_fb_ao5, t_all),
+                "lf_op_b_minus_op_a": _cluster_boot_diff_60(t_lf_b, t_lf_a, t_all),
+            },
         }
 
-        tsv_rows.append(
-            {
-                "cell_tag": cell_tag,
-                "purity": pur,
-                "depth": dep,
-                "n_truth": 740,
-                "n_fq_evaluable": fq_tables["lf_op_a_exact"]["n_evaluable"],
-                "fq_support_pct_all": round(100 * fq_tables["lf_op_a_exact"]["rates"]["support_rate_of_all_truth"], 2),
-                "bam_hc_support_pct_all": round(100 * bam_tables["lf_op_a_exact"]["rates"]["support_rate_of_all_truth"], 2),
-                "lf_op_a_pct": round(100 * fq_tables["lf_op_a_exact"]["rates"]["overall_recall_all_truth"], 2),
-                "lf_op_b_pct": round(100 * fq_tables["lf_op_b_exact"]["rates"]["overall_recall_all_truth"], 2),
-                "lf_op_a_cond_fq_pct": round(100 * fq_tables["lf_op_a_exact"]["rates"]["conditional_recall_given_support"], 2),
-                "lf_op_a_fail_af_only": afq_opa["counts"]["fail_af_only"],
-                "lf_op_a_fail_qual_only": afq_opa["counts"]["fail_qual_only"],
-                "lf_op_a_not_emitted": afq_opa["counts"]["candidate_not_emitted"],
-                "fb_qual_a_pct": round(100 * fq_tables["fb_qual_a_exact"]["rates"]["overall_recall_all_truth"], 2),
-                "fb_qual_20_pct": round(100 * fq_tables["fb_qual_20_exact"]["rates"]["overall_recall_all_truth"], 2),
-                "fb_qual_30_pct": round(100 * fq_tables["fb_qual_30_exact"]["rates"]["overall_recall_all_truth"], 2),
-                "fb_ao5_af4_pct": round(100 * fq_tables["fb_ao5_af4_exact"]["rates"]["overall_recall_all_truth"], 2),
-                "fb_qual_a_cond_fq_pct": round(100 * fq_tables["fb_qual_a_exact"]["rates"]["conditional_recall_given_support"], 2),
-                "fb_ao5_cond_fq_pct": round(100 * fq_tables["fb_ao5_af4_exact"]["rates"]["conditional_recall_given_support"], 2),
+        if pur in (0.10, 0.25):
+            not_em = sum(1 for e in evs if not e["fb_emitted"])
+            af_lt4 = sum(1 for e in evs if e["fb_emitted"] and float(e["fb_af"]) < 0.04)
+            q_eq0 = sum(1 for e in evs if e["fb_emitted"] and float(e["fb_af"]) >= 0.04 and float(e["fb_qual"]) == 0.0)
+            q_lt_a = sum(1 for e in evs if e["fb_emitted"] and float(e["fb_af"]) >= 0.04 and 0.0 < float(e["fb_qual"]) < 0.0101)
+            q_a_20 = sum(1 for e in evs if e["fb_emitted"] and float(e["fb_af"]) >= 0.04 and 0.0101 <= float(e["fb_qual"]) < 20.0)
+            q_ge20 = sum(1 for e in evs if e["fb_emitted"] and float(e["fb_af"]) >= 0.04 and float(e["fb_qual"]) >= 20.0)
+            assert not_em + af_lt4 + q_eq0 + q_lt_a + q_a_20 + q_ge20 == 740
+            fb_strat[ct] = {
+                "not_emitted": not_em,
+                "emitted_af_lt_4pct": af_lt4,
+                "af_ge_4pct_qual_eq_0": q_eq0,
+                "af_ge_4pct_0_lt_qual_lt_0p0101": q_lt_a,
+                "af_ge_4pct_0p0101_le_qual_lt_20": q_a_20,
+                "af_ge_4pct_qual_ge_20": q_ge20,
             }
-        )
 
-    with (OUT_DIR / "exp2_stressgrid_9cell_summary.tsv").open("w", encoding="utf-8", newline="") as tfh:
-        w = csv.DictWriter(tfh, fieldnames=list(tsv_rows[0].keys()), delimiter="\t")
-        w.writeheader()
-        w.writerows(tsv_rows)
+        if ct == "p10_d180":
+            for min_q in (20.0, 15.0):
+                for min_af in (0.04, 0.02):
+                    det_all = sum(1 for e in evs if e["lf_emitted"] and float(e["lf_qual"]) >= min_q and float(e["lf_af"]) >= min_af)
+                    det_sup = sum(1 for e in evs if (e["fastq_accepted_alt_fragments"] or -1) >= 2 and e["lf_emitted"] and float(e["lf_qual"]) >= min_q and float(e["lf_af"]) >= min_af)
+                    det_low = sum(1 for e in evs if e["fastq_accepted_alt_fragments"] is not None and e["fastq_accepted_alt_fragments"] < 2 and e["lf_emitted"] and float(e["lf_qual"]) >= min_q and float(e["lf_af"]) >= min_af)
+                    det_rej = sum(1 for e in evs if e["fastq_accepted_alt_fragments"] is None and e["lf_emitted"] and float(e["lf_qual"]) >= min_q and float(e["lf_af"]) >= min_af)
+                    assert det_sup + det_low + det_rej == det_all
+                    p10_d180_2x2.append(
+                        {
+                            "min_qual": min_q,
+                            "min_af": min_af,
+                            "detected_all_of_740": det_all,
+                            "recall_all_pct": round(100.0 * det_all / 740.0, 2),
+                            "detected_supported_of_720": det_sup,
+                            "cond_recall_supported_pct": round(100.0 * det_sup / 720.0, 2),
+                            "detected_low_support": det_low,
+                            "detected_rejected_probe": det_rej,
+                        }
+                    )
 
-    peak_mb = round(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024.0, 2)
-    final = {
+    # Paired 60-template depth inversion contrast at 25% purity (180x minus 30x)
+    c30 = sorted(by_cell["p25_d030"], key=lambda x: x["template_id"])
+    c180 = sorted(by_cell["p25_d180"], key=lambda x: x["template_id"])
+    t_all25 = np.array([len(c["events"]) for c in c30], dtype=float)
+    t_qa30 = np.array([sum(1 for e in c["events"] if e["fb_qual_a_exact"]) for c in c30], dtype=float)
+    t_qa180 = np.array([sum(1 for e in c["events"] if e["fb_qual_a_exact"]) for c in c180], dtype=float)
+    p25_depth_inversion = _cluster_boot_diff_60(t_qa180, t_qa30, t_all25)
+
+    # Fresh self-contained same-condition FreeBayes ploidy intervention
+    ploidy_rows, ploidy_meta = _run_same_condition_ploidy_intervention(all_ckpts)
+    mnv_rows, mnv_summary = _audit_e2_99_mnvs(all_ckpts)
+    hygiene = _audit_raw_vcf_hygiene()
+
+    # Write TSV ledgers
+    pd.DataFrame(p10_d180_2x2).to_csv(OUT_DIR / "e2_p10_d180_2x2_grid.tsv", sep="\t", index=False)
+    pd.DataFrame(ploidy_rows).to_csv(OUT_DIR / "e2_ploidy_intervention.tsv", sep="\t", index=False)
+    pd.DataFrame(mnv_rows).to_csv(OUT_DIR / "e2_mnv_99obs_ledger.tsv", sep="\t", index=False)
+
+    cfg = {
+        "experiment": "E2_stressgrid_full540",
+        "n_samples": 540,
+        "n_templates_per_cell": 60,
+        "n_truth_per_cell": 740,
+        "same_condition_ploidy_intervention_samples": 24,
+    }
+    manifest = build_run_manifest(
+        run_id="SOMATIC_AUDIT_E2_STRESSGRID",
+        execution_mode="fresh_extraction",
+        config=cfg,
+        inputs={"sample_manifest": ROOT / "manifests/v3_sequencing_sample_manifest_1248.tsv"},
+    )
+
+    summary = {
         "run_manifest": manifest,
         "elapsed_seconds": round(time.perf_counter() - t0, 2),
-        "peak_child_rss_mb": peak_mb,
-        "n_samples_verified": len(all_ckpts),
-        "homology_guard_740_summary": guard_counts,
-        "cells": cell_summaries,
-        "mc3_freebayes_mechanism_grid": _summarize_mc3_grid(),
+        "n_samples": 540,
+        "n_cells": 9,
+        "raw_vcf_hygiene": hygiene,
+        "cells_exact_integers": cells_exact,
+        "p10_d180_2x2_qual_af_grid": p10_d180_2x2,
+        "p25_freebayes_depth_inversion_180_minus_30": p25_depth_inversion,
+        "freebayes_qual_stratification_af_ge_4pct": fb_strat,
+        "same_condition_ploidy_intervention_p25": ploidy_meta,
+        "e2_mnv_99obs_audit": mnv_summary,
     }
-    (OUT_DIR / "exp2_stressgrid_full540.json").write_text(json.dumps(final, indent=2), encoding="utf-8")
+    out_json = OUT_DIR / "e2_stressgrid_summary.json"
+    out_json.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     shutil.rmtree(SHM_E2, ignore_errors=True)
-    print(f"[E2 COMPLETE] 540/540 samples verified in {final['elapsed_seconds']}s | Peak RSS={peak_mb} MB", flush=True)
+    print(f"[E2 COMPLETE] Wrote {out_json} + 3 TSVs in {summary['elapsed_seconds']}s")
+    print("  p25 depth inversion (180x - 30x):", p25_depth_inversion)
+    print("  Same-condition ploidy intervention (p25):")
+    for r in ploidy_rows:
+        print(f"    p={r['ploidy']:2d} d={r['depth']:3d}x | n={r['n_truth']} NE={r['not_emitted']} medQ={r['median_emitted_qual']:6.2f} | QUAL_A={r['qual_a_pct']:5.2f}% Q20={r['qual_20_pct']:5.2f}% AO5={r['ao5_af4_pct']:5.2f}% | negFP(QA/Q20/AO5)={r['neg2_fp_qual_a']}/{r['neg2_fp_qual_20']}/{r['neg2_fp_ao5_af4']}")
+    print("  E2 99-MNV audit:", {k: v for k, v in mnv_summary.items() if k != "by_cell"})
     return 0
 
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Strict Event-Level Reconciliation & Provenance Audit across ISMB/ECCB 2027 E1-E4 outputs.
+"""Strict Event-Level Reconciliation & Live Provenance Audit across ISMB/ECCB 2027 E1-E3 ledgers.
 
-Default mode verifies all published summary JSONs and Rev1 event-level ledgers in
-`evaluation/ismb2027/` and `evaluation/ismb2027_rev1/` without requiring unversioned
-multi-gigabyte raw VCF or per-sample checkpoint caches. Pass `--full-local` on a
-workstation holding the full raw benchmark archive to also assert all 540 E2 checkpoints,
-1,080 raw VCFs, and 21 E3 checkpoints.
+Verifies all published event-level and summary ledgers under `evaluation/ledgers/`
+against exact integer conservation invariants, strict negative-control TP=0 rules,
+and live SHA-256 source-code provenance without requiring multi-gigabyte raw FASTQ/VCF
+archives. Pass `--full-local` on a workstation holding the full raw E2 archives to
+additionally check all 540 E2 checkpoints and 1,080 pre-threshold VCFs.
 """
 from __future__ import annotations
 
@@ -13,13 +13,19 @@ import argparse
 import csv
 import json
 import math
+import sys
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
-EVAL_DIR = ROOT / "evaluation/ismb2027"
-REV1_DIR = ROOT / "evaluation/ismb2027_rev1"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.auditor.provenance import AUDITOR_VERSION, compute_auditor_code_sha256
+
+LEDGER_DIR = ROOT / "evaluation/ledgers"
 VCF_ARCH = ROOT / "data/ismb2027_e2_raw_vcfs"
+E2_CKPT_DIR = ROOT / "evaluation/ismb2027/exp2_ckpts"
 
 
 def _has_nan(obj: Any) -> bool:
@@ -32,115 +38,159 @@ def _has_nan(obj: Any) -> bool:
     return False
 
 
+def _count_tsv_rows(path: Path) -> int:
+    with path.open("r", encoding="utf-8") as fh:
+        return sum(1 for _ in csv.DictReader(fh, delimiter="\t"))
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Verify event-level conservation and provenance invariants across E1-E4.")
+    ap = argparse.ArgumentParser(description="Verify event-level conservation & provenance invariants across E1-E3.")
     ap.add_argument(
         "--full-local",
         action="store_true",
-        help="Also verify unversioned local checkpoint and raw VCF directories.",
+        help="Also verify unversioned local E2 checkpoint and raw VCF directories.",
+    )
+    ap.add_argument(
+        "--skip-live-sha",
+        action="store_true",
+        help="Skip live working-tree code_sha256 match (for intermediate development only).",
     )
     ns = ap.parse_args(argv)
 
-    proto = json.loads((EVAL_DIR / "FROZEN_PROTOCOL_ISMB2027.json").read_text(encoding="utf-8"))
-    e1 = json.loads((EVAL_DIR / "exp1_probe_and_attribution.json").read_text(encoding="utf-8"))
-    e2 = json.loads((EVAL_DIR / "exp2_stressgrid_full540.json").read_text(encoding="utf-8"))
-    e3 = json.loads((EVAL_DIR / "exp3_wetlab_seqc2_paired.json").read_text(encoding="utf-8"))
-    e4 = json.loads((EVAL_DIR / "exp4_multimodality_reconciled.json").read_text(encoding="utf-8"))
-
-    e1r = json.loads((REV1_DIR / "e1_rev1_summary.json").read_text(encoding="utf-8"))
-    e2r = json.loads((REV1_DIR / "e2_rev1_summary.json").read_text(encoding="utf-8"))
-    e3r = json.loads((REV1_DIR / "e3_rev1_summary.json").read_text(encoding="utf-8"))
-    e4r = json.loads((REV1_DIR / "e4_rev1_summary.json").read_text(encoding="utf-8"))
+    e1 = json.loads((LEDGER_DIR / "e1_probe_ablation_summary.json").read_text(encoding="utf-8"))
+    e2 = json.loads((LEDGER_DIR / "e2_stressgrid_summary.json").read_text(encoding="utf-8"))
+    e3 = json.loads((LEDGER_DIR / "e3_seqc2_summary.json").read_text(encoding="utf-8"))
 
     checks: list[tuple[str, bool, str]] = []
 
-    # 1. Frozen Step-3 provenance & zero NaN/Inf across E1-E4
-    proto_ver = proto["auditor_version"]
-    proto_sha = proto["code_sha256"]
-    for name, d in [("E1", e1), ("E2", e2), ("E3", e3), ("E4", e4)]:
-        rm = d["run_manifest"]
-        ok = (rm["auditor_version"] == proto_ver) and (rm["code_sha256"] == proto_sha)
-        checks.append((f"frozen_provenance_{name}", ok, f"ver={rm['auditor_version']} sha={rm['code_sha256'][:12]}"))
+    # 1. Live provenance consistency & zero NaN/Inf across E1-E3
+    live_sha, _ = compute_auditor_code_sha256()
+    shas = {d["run_manifest"]["code_sha256"] for d in (e1, e2, e3)}
+    vers = {d["run_manifest"]["auditor_version"] for d in (e1, e2, e3)}
+    if ns.skip_live_sha:
+        prov_ok = len(shas) == 1 and vers == {AUDITOR_VERSION}
+    else:
+        prov_ok = shas == {live_sha} and vers == {AUDITOR_VERSION}
+    checks.append((
+        "provenance_live_code_sha256",
+        prov_ok,
+        f"live={live_sha[:12]} ledgers={[s[:12] for s in sorted(shas)]} ver={sorted(vers)}",
+    ))
+    for name, d in [("E1", e1), ("E2", e2), ("E3", e3)]:
         checks.append((f"no_nan_inf_{name}", not _has_nan(d), "zero NaN/Inf"))
 
-    # 1b. Rev1 ledger provenance consistency across E1-E4
-    rev1_shas = {d["run_manifest"]["code_sha256"] for d in (e1r, e2r, e3r, e4r)}
-    rev1_vers = {d["run_manifest"]["auditor_version"] for d in (e1r, e2r, e3r, e4r)}
-    checks.append((
-        "rev1_ledger_provenance_sync",
-        len(rev1_shas) == 1 and len(rev1_vers) == 1 and not any(_has_nan(d) for d in (e1r, e2r, e3r, e4r)),
-        f"ver={next(iter(rev1_vers))} sha={next(iter(rev1_shas))[:12]}",
-    ))
-
     # 2. E1 invariants
-    d12 = e1["primary_flank_12bp"]["dev_100_pon"]["guarded_competitive"]
-    h12 = e1["primary_flank_12bp"]["heldout_indels"]["guarded_competitive"]
-    h15 = e1["sensitivity_flank_15bp"]["heldout_indels"]["guarded_competitive"]
-    a126 = e1["l3a_orthogonality_and_126_audit"]["e2e_126_fixed_truth_audit"]["subset_accuracies"]
-    checks.append(("E1_dev100_guarded_0fp", d12["n_loci"] == 100 and d12["n_evaluable"] == 99 and d12["false_loci_fragments_ge2"] == 0, f"eval={d12['n_evaluable']}/100 fp={d12['false_loci_fragments_ge2']}"))
-    checks.append(("E1_heldout76_flank12", h12["n_heldout_indels"] == 76 and h12["n_evaluable"] == 73 and h12["neg_false_loci_ge2"] == 1, f"eval={h12['n_evaluable']}/76 fp={h12['neg_false_loci_ge2']} ret={h12['pos_retention_evaluable_pct']}%"))
-    checks.append(("E1_heldout76_flank15", h15["n_heldout_indels"] == 76 and h15["n_evaluable"] == 74 and h15["neg_false_loci_ge2"] == 1, f"eval={h15['n_evaluable']}/76 fp={h15['neg_false_loci_ge2']} ret={h15['pos_retention_evaluable_pct']}%"))
-    checks.append(("E1_126_conservation", a126["all_126_scheduled"]["T4_Full_5Layer_SimQC"]["n"] == 126 and a126["non_injection_112_realdata_relevant"]["T4_RealData_NoL2"]["n"] == 112 and a126["snv_single_caller_chain_98"]["T4_Full_5Layer_SimQC"]["n"] == 98, "126 / 112 / 98 verified"))
+    d12 = e1["dev_100_pon_primary_12bp"]["guarded_competitive"]
+    h6 = e1["heldout76_counts_all_6_strategies"]
+    c_e1 = e1["heldout76_paired_contrasts"]
+    n_e1_rows = _count_tsv_rows(LEDGER_DIR / "e1_heldout76_paired_comparison.tsv")
+    checks.append((
+        "E1_dev100_guarded_0fp",
+        d12["n_loci"] == 100 and d12["n_evaluable"] == 99 and d12["false_loci_fragments_ge2"] == 0,
+        f"eval={d12['n_evaluable']}/100 fp={d12['false_loci_fragments_ge2']}",
+    ))
+    checks.append((
+        "E1_heldout76_flank12_and_15",
+        (
+            n_e1_rows == 76
+            and h6["guarded_12"]["n_evaluable"] == 73
+            and h6["guarded_12"]["pos_retained_e2e"] == 69
+            and h6["guarded_12"]["neg_fp_loci"] == 1
+            and h6["exact_15"]["pos_retained_e2e"] == 72
+            and h6["repeat_mask_12"]["pos_retained_e2e"] == 35
+            and h6["guarded_15"]["n_evaluable"] == 74
+            and h6["guarded_15"]["pos_retained_e2e"] == 71
+        ),
+        f"rows={n_e1_rows} g12={h6['guarded_12']['pos_retained_e2e']}/76 e15={h6['exact_15']['pos_retained_e2e']}/76 rm12={h6['repeat_mask_12']['pos_retained_e2e']}/76",
+    ))
+    ci_ok_e1 = all(
+        v["cluster_ci95_pp"][0] <= v["diff_pp"] <= v["cluster_ci95_pp"][1]
+        for v in c_e1.values()
+    )
+    checks.append(("E1_cluster_bootstrap_brackets", ci_ok_e1, "41-sample cluster 95% CIs bracket all contrasts"))
 
-    # 3. E2-Full 540-sample invariants
-    if ns.full_local:
-        n_ckpts = len(list((EVAL_DIR / "exp2_ckpts").glob("*.json")))
-        n_lf_vcfs = len(list(VCF_ARCH.glob("*/*.lofreq.raw.vcf.gz")))
-        n_fb_vcfs = len(list(VCF_ARCH.glob("*/*.freebayes.raw.vcf.gz")))
-        checks.append(("E2_540_ckpts_and_1080_vcfs", e2["n_samples_verified"] == 540 and n_ckpts == 540 and n_lf_vcfs == 540 and n_fb_vcfs == 540, f"ckpts={n_ckpts} lf_vcfs={n_lf_vcfs} fb_vcfs={n_fb_vcfs}"))
-    else:
-        checks.append(("E2_540_summary_verified", e2["n_samples_verified"] == 540 and len(e2["cells"]) == 9, f"samples={e2['n_samples_verified']} cells={len(e2['cells'])} (summary mode)"))
-
+    # 3. E2 invariants (540 runs + 2x2 sweep + ploidy intervention + 99 MNVs)
+    hyg = e2["raw_vcf_hygiene"]
+    checks.append((
+        "E2_540_summary_and_hygiene",
+        e2["n_samples"] == 540
+        and e2["n_cells"] == 9
+        and hyg["all_540_freebayes_missing_qual_dot"] == 0
+        and hyg["p10_d180_lofreq_native_pass"] == hyg["p10_d180_lofreq_raw_records"],
+        f"samples={e2['n_samples']} fb_dot={hyg['all_540_freebayes_missing_qual_dot']} lf_pass={hyg['p10_d180_lofreq_native_pass']}/{hyg['p10_d180_lofreq_raw_records']}",
+    ))
     e2_cons_ok = True
     e2_ci_ok = True
-    for ctag, cd in e2["cells"].items():
-        if cd["n_truth_events"] != 740 or cd["n_templates"] != 60:
+    for ct, cd in e2["cells_exact_integers"].items():
+        if cd["n_truth"] != 740:
             e2_cons_ok = False
-        if sum(cd["lofreq_af_qual_5state_op_a"]["counts"].values()) != 740:
+        if sum(cd["lofreq_5state_op_a"].values()) != 740:
             e2_cons_ok = False
-        if sum(cd["lofreq_af_qual_5state_op_b"]["counts"].values()) != 740:
-            e2_cons_ok = False
-        for tdict in (cd["fastq_support_tables"], cd["bam_highconf_support_tables"]):
-            for tb in tdict.values():
-                if sum(tb["cells"].values()) != 740:
-                    e2_cons_ok = False
-        for k, (pt, lo, hi) in cd["cluster_bootstrap_60tpl_ci95"].items():
-            if not (lo <= pt + 1e-6 and pt <= hi + 1e-6):
-                e2_ci_ok = False
-    checks.append(("E2_9cell_740_conservation", e2_cons_ok and len(e2["cells"]) == 9, "all 9 cells x all tables conserve 740 events exactly"))
+        if ct in e2["freebayes_qual_stratification_af_ge_4pct"]:
+            if sum(e2["freebayes_qual_stratification_af_ge_4pct"][ct].values()) != 740:
+                e2_cons_ok = False
+        for k_b, val_b in cd["cluster_boot60_ci95"].items():
+            if isinstance(val_b, list) and len(val_b) == 3:
+                pt, lo, hi = val_b
+                if not (lo <= pt + 1e-6 and pt <= hi + 1e-6):
+                    e2_ci_ok = False
+            elif isinstance(val_b, dict) and "diff_pp" in val_b:
+                pt = val_b["diff_pp"]
+                lo, hi = val_b["ci95_pp"]
+                if not (lo <= pt + 1e-6 and pt <= hi + 1e-6):
+                    e2_ci_ok = False
+    checks.append(("E2_9cell_740_conservation", e2_cons_ok and len(e2["cells_exact_integers"]) == 9, "all 9 cells conserve 740 events exactly"))
     checks.append(("E2_bootstrap_ci_brackets_pt", e2_ci_ok, "all 60-template bootstrap 95% CIs bracket point estimates"))
 
-    # 4. E3 21-run wet-lab SEQC2 invariants
-    e3_neg_ok = True
-    e3_mnv_ok = True
-    n_neg = 0
-    for pid, pd_rec in e3["pairs"].items():
-        if pd_rec["sample_role"] == "negative_control":
-            n_neg += 1
-            for cname, cdata in pd_rec["callers"].items():
-                if cdata["score_exact"]["tp_highconf"] != 0 or cdata["score_atomised"]["tp_highconf"] != 0:
-                    e3_neg_ok = False
-        else:
-            for cname, cdata in pd_rec["callers"].items():
-                if cdata["score_atomised"]["tp_highconf"] - cdata["score_exact"]["tp_highconf"] < 0:
-                    e3_mnv_ok = False
+    n_2x2 = _count_tsv_rows(LEDGER_DIR / "e2_p10_d180_2x2_grid.tsv")
+    n_ploidy = _count_tsv_rows(LEDGER_DIR / "e2_ploidy_intervention.tsv")
+    n_mnv99 = _count_tsv_rows(LEDGER_DIR / "e2_mnv_99obs_ledger.tsv")
+    mnv_sum = e2["e2_mnv_99obs_audit"]
+    checks.append((
+        "E2_subledgers_2x2_ploidy_mnv99",
+        n_2x2 == 4 and n_ploidy == 9 and n_mnv99 == 99 and mnv_sum["all_99_lf_op_a_exact"] == 0 and mnv_sum["all_99_lf_op_a_complete_constit"] > 0,
+        f"2x2={n_2x2} ploidy={n_ploidy} mnv99={n_mnv99} lf_exact=0 lf_constit={mnv_sum['all_99_lf_op_a_complete_constit']}/99",
+    ))
+
     if ns.full_local:
-        n_e3_ckpts = len(list((EVAL_DIR / "exp3_ckpts").glob("*.json")))
-        checks.append(("E3_21_runs_verified", e3["n_pairs_verified"] == 21 and n_e3_ckpts == 21 and n_neg == 5, f"runs={e3['n_pairs_verified']} ckpts={n_e3_ckpts} neg_ctrl={n_neg}"))
-    else:
-        checks.append(("E3_21_runs_summary_verified", e3["n_pairs_verified"] == 21 and n_neg == 5 and len(e3r["dual_scoring_63_rows"]) == 63, f"runs={e3['n_pairs_verified']} neg_ctrl={n_neg} dual_rows={len(e3r['dual_scoring_63_rows'])}"))
-    checks.append(("E3_neg_ctrl_strict_tp0", e3_neg_ok, "all 5 x 3 = 15 negative control runs strictly TP=0"))
-    checks.append(("E3_atomised_ge_exact", e3_mnv_ok, "atomised TP >= exact TP everywhere (cis-MNV consistent)"))
+        n_ckpts = len(list(E2_CKPT_DIR.glob("*.json")))
+        n_lf = len(list(VCF_ARCH.glob("*/*.lofreq.raw.vcf.gz")))
+        n_fb = len(list(VCF_ARCH.glob("*/*.freebayes.raw.vcf.gz")))
+        checks.append(("E2_full_local_540_1080", n_ckpts == 540 and n_lf == 540 and n_fb == 540, f"ckpts={n_ckpts} lf={n_lf} fb={n_fb}"))
 
-    with (REV1_DIR / "e3_rev1_event_ledger.tsv").open("r", encoding="utf-8") as fh:
-        n_e3_events = sum(1 for _ in csv.DictReader(fh, delimiter="\t"))
-    checks.append(("E3_rev1_2100_primary_events", n_e3_events == 2100, f"unique primary records={n_e3_events}"))
+    # 4. E3 wet-lab SEQC2 invariants
+    dual = e3["dual_scoring_63_rows"]
+    neg_rows = [r for r in dual if r["sample_role"] == "negative_control"]
+    tum_rows = [r for r in dual if r["sample_role"] == "tumor"]
+    e3_neg_ok = len(neg_rows) == 15 and all(r["exact_tp"] == 0 and r["atomised_tp"] == 0 for r in neg_rows)
+    e3_mon_ok = len(tum_rows) == 48 and all(r["atomised_tp"] >= r["exact_tp"] for r in tum_rows)
+    checks.append((
+        "E3_21runs_63rows_neg_tp0",
+        e3["n_runs"] == 21 and e3["n_negative_control_runs"] == 5 and e3_neg_ok and e3_mon_ok,
+        f"runs={e3['n_runs']} neg_rows={len(neg_rows)} tum_rows={len(tum_rows)}",
+    ))
 
-    # 5. E4 frozen cross-modality invariants
-    mc6_v3 = e4["short_variant_3tier_identical_bam"]["v3_main_120x"]
-    mc10_arms = e4["equal_budget_4arm_cohort_yield_mc10"]["arm_summary"]
-    checks.append(("E4_94_mnv_0_exact_vs_82_constit", mc6_v3["LoFreq_OP_A"]["exact_mnv_tp"] == 0 and mc6_v3["LoFreq_OP_A"]["exact_mnv_n"] == 94 and e4r["v3_main_94mnv_lofreq_exact_ledger_summary"]["lofreq_op_a_constituent_status"]["complete_recovery"] == 82, "LoFreq 0/94 exact -> 82/94 complete constituent"))
-    checks.append(("E4_4arm_cohort_yield", len(mc10_arms) == 4, f"arms={list(mc10_arms.keys())}"))
+    cis5 = e3["physical_cis_phasing_bam_evidence_all5_100pct"]
+    cis_ok = len(cis5) == 5 and all(c["alt1_ref2"] == 0 and c["ref1_alt2"] == 0 and c["alt_alt_cis"] > 0 for c in cis5)
+    checks.append(("E3_all5_100pct_cis_phasing", cis_ok, f"5/5 100%-purity WGS conditions verified (0 single-ALT)"))
+
+    with (LEDGER_DIR / "e3_seqc2_event_ledger.tsv").open("r", encoding="utf-8") as fh:
+        e3_rows = list(csv.DictReader(fh, delimiter="\t"))
+    keys = {(r["pair_id"], r["caller"], r["truth_event_id"]) for r in e3_rows}
+    lf_unobs = sum(
+        1 for r in e3_rows
+        if r["caller"] == "lofreq_somatic" and r["primary_attribution_label"] == "absent_from_final_vcf_internal_stage_unobserved"
+    )
+    lf_old_bug = sum(
+        1 for r in e3_rows
+        if r["caller"] == "lofreq_somatic" and r["primary_attribution_label"] == "candidate_not_emitted_despite_highconf_bam_support"
+    )
+    cis_obs = sum(1 for r in e3_rows if r["phase_evidence_status"] == "cis_spanning_fragments_observed")
+    checks.append((
+        "E3_2100_unique_and_p0_fixes",
+        len(e3_rows) == 2100 and len(keys) == 2100 and lf_unobs == 66 and lf_old_bug == 0 and cis_obs == 30,
+        f"rows={len(e3_rows)} unique={len(keys)} lf_final_only={lf_unobs} cis_obs={cis_obs}",
+    ))
 
     all_ok = all(ok for _, ok, _ in checks)
     for n, ok, det in checks:
