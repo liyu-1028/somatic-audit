@@ -2,10 +2,10 @@
   "run_manifest": {
     "run_id": "SOMATIC_AUDIT_E2_STRESSGRID",
     "timestamp_utc": "2026-12-23T04:03:12Z",
-    "execution_mode": "fresh_extraction",
-    "auditor_version": "2.2.0-ismb2027",
+    "execution_mode": "archived_reextraction",
+    "auditor_version": "2.2.1-ismb2027",
     "auditor_module_dir": "src/auditor",
-    "code_sha256": "f5bb69b647ffd431d9a7a2de2325990ac5483502f45f9caa5f5f492cd44e0c26",
+    "code_sha256": "1137e70b97ee499f47496c5d8801e09e79265f651b992d6b0e01a502aa310487",
     "module_file_sha256": {
       "audit_cli.py": "466c412ec5203654f828e7b2c7ebc06662d93da9b33c8bd560d1e6a1d25700f0",
       "benchmark.py": "b6f1b80203b02731099946c30a7c5ad44e14de25620df16ab6dd0d03c59847cf",
@@ -15,16 +15,16 @@
       "src/auditor/bam_inspect.py": "61e11888b6da7f6fbf2590fc25d881efacc5782e34c9f7df2adc9a3771364729",
       "src/auditor/cli.py": "ad142964892e4928b6631ef8009429af859553faf0c36fd34b132af67519666e",
       "src/auditor/probes.py": "724583f2170821b1043a8ac4c47d9d554e715bcca3d20ec1b191ee3579c9778e",
-      "src/auditor/provenance.py": "88bacd1237fe36f6533ac755b4fb55e96c4e64eda3490aef8216c1545ac553ee",
+      "src/auditor/provenance.py": "2809a72e30b679e214188e510db1c22a2b63164c7aeeacbe6d2bd3c2038a4cd0",
       "src/auditor/scoring.py": "d0875dd81e3230cf590d13f6c4bdb94f7351af7f2859dc77b22def0878b0ce21",
       "src/auditor/test_audit_checklist.py": "7bd191b32250170f9e545611d857584a2981f1fe34214c700bccfb13840d3349",
       "src/auditor/vcf_parse.py": "54d70a870bbeb088815be08dc7882fcf529e495ca15a979636c65b24d7319647",
       "src/benchmarks/__init__.py": "d3c16b9f5155e72e20b433e6a188ffda2463f02ff59d56d04368d791b7607cb8",
       "src/benchmarks/exp1_attribution_and_probes.py": "24a6558ea81b1d5d0d53df6596874a2c14a3249cd51bbfd63b275fd1aad9f806",
       "src/benchmarks/exp2_stressgrid_full540.py": "967108b7bd5f1849a170ec396dbdea9f6cf550faea97b84bbecf3bdb17974b53",
-      "src/benchmarks/exp3_wetlab_seqc2_paired.py": "ef56c8c08d07b66effd6fd867b05845b4a75c68d78f1add044c1d9aecaf08090",
+      "src/benchmarks/exp3_wetlab_seqc2_paired.py": "dc3f80870abf9ccc4b99de794c4a1ab8fafac1a0acf7efe64c0aabe68367c169",
       "src/benchmarks/fast_align.py": "a52ebbc8a6b747395055b84e9d0a3e811f9d5d3c18255c45c7a2ab461adead8e",
-      "src/benchmarks/reconcile_ismb2027.py": "0b425d1f471a10d15595e1e12f4e5553d285f3ecde42dfa61de3a382e2a687cb",
+      "src/benchmarks/reconcile_ismb2027.py": "c2af28a559f1b99e3c3f1f720989da35d61f1f6ed7fb6f322ef5d6d4121866fd",
       "src/benchmarks/render_ismb_figures_tables.py": "b46cafc6b1684316de6cb16dbac940e38cd81e1286e294c2c38864cb171887cf"
     },
     "config": {
@@ -34,7 +34,7 @@
       "n_truth_per_cell": 740,
       "same_condition_ploidy_intervention_samples": 24
     },
-    "config_digest": "4d39e565273db55a8656668d945181c7403b5a7ec266ff36ad156a2b5140310b",
+    "config_digest": "dd25425e186c36e7db247df684804db13796d1c85e0a82b1bdae1899aa5f4cf7",
     "inputs": {
       "sample_manifest": {
         "path": "manifests/v3_sequencing_sample_manifest_1248.tsv",

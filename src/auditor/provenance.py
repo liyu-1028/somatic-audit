@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-AUDITOR_VERSION = "2.2.0-ismb2027"
+AUDITOR_VERSION = "2.2.1-ismb2027"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -158,7 +158,7 @@ def build_run_manifest(
     tool_versions: dict[str, str] | None = None,
     upstream_run_ids: list[str] | None = None,
 ) -> dict[str, Any]:
-    if execution_mode not in ("fresh_extraction", "legacy_replay"):
+    if execution_mode not in ("fresh_extraction", "fresh_raw_fastq_run", "archived_reextraction", "legacy_replay"):
         raise ValueError(f"Invalid execution_mode: {execution_mode}")
     code_sha, file_shas = compute_auditor_code_sha256()
     cfg_with_code = {**config, "_auditor_version": AUDITOR_VERSION, "_code_sha256": code_sha}

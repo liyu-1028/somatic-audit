@@ -2,7 +2,7 @@
 """E3 Benchmark: Wet-Lab SEQC2 Paired 3-Caller Dual-Scoring & Physical cis-Phasing Audit.
 
 Evaluates 21 region x condition runs (16 tumour, 5 negative-control) derived from 13 unique
-HCC1395/HCC1395BL BAM pairs (NCBI BioProject PRJNA504037; somatic truth v1.2.1; HC BED v1.2)
+HCC1395/HCC1395BL BAM pairs (NCBI BioProject PRJNA489865 / SRA SRP162370; somatic truth v1.2.1; HC BED v1.2)
 across Primary chr22 (1.502 Mb HC), Extended chr22 (1.890 Mb HC), and WES IM5 (1.033 Mb HC)
 using GATK Mutect2 4.6.2.0, LoFreq somatic 2.1.5 (final-only VCF), and VarDictJava 1.8.4.
 
@@ -129,9 +129,9 @@ def _load_region_truth(
                     continue
                 cols = ln.strip().split("\t")
                 c, pos1 = cols[0], int(cols[1])
-                if not _in_intervals(c, pos1, ivs):
-                    continue
                 k = left_normalize(fa, c, pos1, cols[3], cols[4])
+                if not _in_intervals(k[0], k[1], ivs):
+                    continue
                 flt = cols[6]
                 tier = "HighConf" if "HighConf" in flt else ("MedConf" if "MedConf" in flt else "Other")
                 truth[k] = {"tier": tier, "type": vtype, "chrom": k[0], "pos": k[1], "ref": k[2], "alt": k[3]}

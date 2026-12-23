@@ -4,7 +4,7 @@
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25489132.svg)](https://doi.org/10.5281/zenodo.25489132)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Standalone, deterministic **mechanistic multi-layer evidence auditor** (`src/auditor`, version `2.2.0-ismb2027`) and reproducible three-benchmark evaluation suite (**E1–E3**) accompanying our **ISMB/ECCB 2027 (Genome Sequence Analysis)** submission:
+Standalone, deterministic **mechanistic multi-layer evidence auditor** (`src/auditor`, version `2.2.1-ismb2027`) and reproducible three-benchmark evaluation suite (**E1–E3**) accompanying our **ISMB/ECCB 2027 (Genome Sequence Analysis)** submission:
 
 > *Mechanistic multi-layer evidence auditing disentangles physical support, alignment ambiguity, and algorithmic failure in somatic cancer sequencing*
 
@@ -90,7 +90,7 @@ docker run --rm somatic-audit
 | :--- | :--- | :--- | :--- |
 | **Level 1 (Included in repo)** | C++17 build, 10 unit counterexamples + C++/Python parity, `examples/mini_demo` CLI run, live `code_sha256` & E1–E3 ledger reconciliation (`benchmark.py reconcile`), Figures 1–3 regeneration (`benchmark.py figures`) | **None** | `< 10 s` |
 | **Level 2 (E1 & E2 synthetic cohorts)** | E1 guarded probe ablation (100 PoN loci + 76 held-out indels from `manifests/e1_*.tsv`) and E2 540-sample StressGrid pre-threshold audit + same-condition `--ploidy {2,10,20}` intervention + 99-MNV audit (`benchmark.py e1`, `benchmark.py e2`) | Science Data Bank V3 (`DOI: 10.57760/sciencedb.0131a`) + GRCh38 FASTA | E1: `~2.5 min`; E2: `~4.6 h` (peak 11.8 GB RSS) |
-| **Level 3 (E3 wet-lab SEQC2)** | E3 21 region×condition wet-lab SEQC2 runs (`13` unique HCC1395/HCC1395BL BAM pairs; Mutect2, LoFreq somatic, VarDictJava; `benchmark.py e3`) | Public SEQC2 HCC1395/HCC1395BL (`manifests/seqc2_source_manifest.tsv`, NCBI BioProject `PRJNA504037`, truth `v1.2.1` + HC BED `v1.2`) + GRCh38 primary FASTA | `~54 min` (peak 4.7 GB RSS) |
+| **Level 3 (E3 wet-lab SEQC2)** | E3 21 region×condition wet-lab SEQC2 runs (`13` unique HCC1395/HCC1395BL BAM pairs; Mutect2, LoFreq somatic, VarDictJava; `benchmark.py e3`) | Public SEQC2 HCC1395/HCC1395BL (`manifests/seqc2_source_manifest.tsv`, NCBI BioProject `PRJNA489865` / SRA `SRP162370`, truth `v1.2.1` + HC BED `v1.2`) + GRCh38 primary FASTA | `~54 min` (peak 4.7 GB RSS) |
 
 ### Environment Variables & SEQC2 Region/BED Preparation (Levels 2–3)
 When running Level 2/3 benchmarks outside Docker, place `samtools`, `bcftools`, `bedtools`, `minimap2`, `freebayes`, `lofreq`, `gatk`, and `vardict-java` on `PATH` (or override paths via `SOMATIC_AUDIT_BIO_BIN`, `SOMATIC_AUDIT_CALLER_BIN`, `SOMATIC_AUDIT_GATK_BIN`, `SOMATIC_AUDIT_VARDICT_BIN`, `SOMATIC_AUDIT_V3_DIR`, `SOMATIC_AUDIT_REF_PRIMARY`, `SOMATIC_AUDIT_REF_FULL`, `SOMATIC_AUDIT_REF_MMI`, `SOMATIC_AUDIT_SEQC2_BAMS`, and `SOMATIC_AUDIT_SEQC2_TRUTH`).
@@ -118,7 +118,7 @@ bedtools intersect -a IM5_compact_grch38.bed -b High-Confidence_Regions_v1.2.bed
 
 ## Data Availability & Citation
 
-- **Archival software release (Zenodo Concept DOI, resolves to latest version):** `https://doi.org/10.5281/zenodo.25489132` (current release tag `v2.2.0-ismb2027`; prior snapshots preserved at `v2.1.0-ismb2027` [`https://doi.org/10.5281/zenodo.25552455`] and `v2.0.1-ismb2027-rev1` [`https://doi.org/10.5281/zenodo.25489133`]).
+- **Archival software release (Zenodo Concept DOI, resolves to latest version):** `https://doi.org/10.5281/zenodo.25489132` (current release tag `v2.2.1-ismb2027`; prior snapshots preserved at `v2.1.0-ismb2027` [`https://doi.org/10.5281/zenodo.25552455`] and `v2.0.1-ismb2027-rev1` [`https://doi.org/10.5281/zenodo.25489133`]).
 - **V3 MSK-IMPACT synthetic pan-cancer benchmark dataset:** Science Data Bank (`https://doi.org/10.57760/sciencedb.0131a`).
-- **Wet-lab somatic validation dataset:** SEQC2 HCC1395/HCC1395BL reference cohorts (Fang *et al.*, *Nature Biotechnology* 2021; NCBI BioProject `PRJNA504037`; exact FTP URLs and MD5s in `manifests/seqc2_source_manifest.tsv`).
+- **Wet-lab somatic validation dataset:** SEQC2 HCC1395/HCC1395BL reference cohorts (Fang *et al.*, *Nature Biotechnology* 2021; NCBI BioProject `PRJNA489865`, SRA `SRP162370`; exact FTP URLs and MD5s in `manifests/seqc2_source_manifest.tsv`).
 - **License:** MIT (`LICENSE`). Citation metadata is provided in `CITATION.cff`.

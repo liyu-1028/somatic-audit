@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 import json
 import math
 import sys
@@ -21,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.auditor.provenance import AUDITOR_VERSION, compute_auditor_code_sha256
+from src.auditor.provenance import AUDITOR_VERSION, compute_auditor_code_sha256, compute_config_digest
 
 LEDGER_DIR = ROOT / "evaluation/ledgers"
 VCF_ARCH = ROOT / "data/ismb2027_e2_raw_vcfs"
@@ -63,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
 
     checks: list[tuple[str, bool, str]] = []
 
-    # 1. Live provenance consistency & zero NaN/Inf across E1-E3
+    # 1. Live provenance consistency, config_digest verification, & zero NaN/Inf across E1-E3
     live_sha, _ = compute_auditor_code_sha256()
     shas = {d["run_manifest"]["code_sha256"] for d in (e1, e2, e3)}
     vers = {d["run_manifest"]["auditor_version"] for d in (e1, e2, e3)}
@@ -76,8 +77,14 @@ def main(argv: list[str] | None = None) -> int:
         prov_ok,
         f"live={live_sha[:12]} ledgers={[s[:12] for s in sorted(shas)]} ver={sorted(vers)}",
     ))
+    cfg_ok = True
     for name, d in [("E1", e1), ("E2", e2), ("E3", e3)]:
+        m = d["run_manifest"]
+        expected_cfg = compute_config_digest({**m["config"], "_auditor_version": m["auditor_version"], "_code_sha256": m["code_sha256"]})
+        if m.get("config_digest") != expected_cfg:
+            cfg_ok = False
         checks.append((f"no_nan_inf_{name}", not _has_nan(d), "zero NaN/Inf"))
+    checks.append(("provenance_config_digest_match", cfg_ok, "config_digest matches config + version + code_sha256"))
 
     # 2. E1 invariants
     d12 = e1["dev_100_pon_primary_12bp"]["guarded_competitive"]
@@ -153,10 +160,50 @@ def main(argv: list[str] | None = None) -> int:
     ))
 
     if ns.full_local:
-        n_ckpts = len(list(E2_CKPT_DIR.glob("*.json")))
-        n_lf = len(list(VCF_ARCH.glob("*/*.lofreq.raw.vcf.gz")))
-        n_fb = len(list(VCF_ARCH.glob("*/*.freebayes.raw.vcf.gz")))
-        checks.append(("E2_full_local_540_1080", n_ckpts == 540 and n_lf == 540 and n_fb == 540, f"ckpts={n_ckpts} lf={n_lf} fb={n_fb}"))
+        # Validate exact expected 540 sample IDs & cell tags from manifest, valid non-empty JSON checkpoints,
+        # and valid gzip VCF headers (rejects 0-byte placeholders and fixture filenames).
+        expected_pairs: list[tuple[str, str, int]] = []
+        with (ROOT / "manifests/v3_sequencing_sample_manifest_1248.tsv").open("r", encoding="utf-8") as fh:
+            for r in csv.DictReader(fh, delimiter="\t"):
+                if r.get("cohort") != "StressGrid":
+                    continue
+                pur_i = int(round(float(r["purity"]) * 100))
+                dep_i = int(float(r["target_depth"]))
+                expected_pairs.append((r["sequencing_sample_id"], f"p{pur_i:02d}_d{dep_i:03d}", int(r["n_truth_variants"])))
+        valid_ckpts = 0
+        valid_lf = 0
+        valid_fb = 0
+        for sid, ct, exp_n in expected_pairs:
+            cp = E2_CKPT_DIR / f"{sid}.json"
+            if cp.is_file() and cp.stat().st_size > 20:
+                try:
+                    cobj = json.loads(cp.read_text(encoding="utf-8"))
+                    if (
+                        cobj.get("status") == "complete"
+                        and cobj.get("sample_id") == sid
+                        and cobj.get("cell_tag") == ct
+                        and len(cobj.get("events", [])) == exp_n
+                    ):
+                        valid_ckpts += 1
+                except Exception:
+                    pass
+            for kind, vp in (("lf", VCF_ARCH / ct / f"{sid}.lofreq.raw.vcf.gz"), ("fb", VCF_ARCH / ct / f"{sid}.freebayes.raw.vcf.gz")):
+                if vp.is_file() and vp.stat().st_size > 20:
+                    try:
+                        with gzip.open(vp, "rt", encoding="utf-8") as gfh:
+                            first_ln = gfh.readline()
+                        if first_ln.startswith("##fileformat=VCF"):
+                            if kind == "lf":
+                                valid_lf += 1
+                            else:
+                                valid_fb += 1
+                    except Exception:
+                        pass
+        checks.append((
+            "E2_full_local_540_1080",
+            len(expected_pairs) == 540 and valid_ckpts == 540 and valid_lf == 540 and valid_fb == 540,
+            f"valid_ckpts={valid_ckpts}/540 valid_lf={valid_lf}/540 valid_fb={valid_fb}/540",
+        ))
 
     # 4. E3 wet-lab SEQC2 invariants
     dual = e3["dual_scoring_63_rows"]
