@@ -44,9 +44,24 @@ jobs:
             --tumor-sample DEMO_TUMOR --normal-sample DEMO_NORMAL \
             --probe-mode guarded_competitive \
             --out /tmp/mini_demo_audit.json
+          python -c '
+          import json
+          d = json.load(open("/tmp/mini_demo_audit.json"))
+          by_id = {e["event_id"]: e for e in d["events"]}
+          assert by_id["DEMO_CIS_MNV_1"]["phase_status"] == "cis_spanning_fragments_observed"
+          assert by_id["DEMO_CIS_MNV_2"]["phase_status"] == "cis_spanning_fragments_observed"
+          assert by_id["DEMO_REPEAT_DEL"]["fastq_status"] == "rejected_homology"
+          assert by_id["DEMO_REPEAT_DEL"]["fastq_alt_fragments"] is None
+          print("MINI_DEMO_ASSERTIONS_PASSED")
+          '
 
-      - name: Verify E1-E4 event-level conservation & provenance ledgers
+      - name: Verify E1-E3 event-level conservation & live code_sha256 provenance
         run: python benchmark.py reconcile
 
-      - name: Regenerate Figures 1-4 from verified ledgers
+      - name: Regenerate Figures 1-3 from verified ledgers
         run: python benchmark.py figures
+
+      - name: Check repository cleanliness (zero host paths or legacy strings)
+        run: |
+          ! git grep -i "nargab" -- . ':(exclude).github/workflows/ci.yml'
+          ! git grep "/home/lyl" -- . ':(exclude).github/workflows/ci.yml'
